@@ -55,6 +55,13 @@ enum class DeviceKind(
     companion object {
         val builtIn: List<DeviceKind> = values().filter { it.stage == Stage.BUILT_IN }
 
+        /**
+         * What the root helper can already plug in. A device joins here once the lab has proven it,
+         * and becomes [Stage.BUILT_IN] when the app has a screen for it. Only add at the end: the
+         * place in this list is part of the number by which Windows remembers a combination.
+         */
+        val pluggable: List<DeviceKind> = builtIn + TOUCHSCREEN
+
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"
     }

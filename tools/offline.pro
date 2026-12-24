@@ -4,4 +4,4 @@
 -dontwarn kotlin.**,org.jetbrains.annotations.**
 -dontnote **
 -keepattributes *
--keep class app.plugas.** { *; }
+-keep class !app.plugas.core.scan.**,app.plugas.** { *; }

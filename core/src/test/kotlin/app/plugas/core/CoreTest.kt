@@ -103,6 +103,22 @@ class CoreTest {
         assertEquals(nasty, said)
     }
 
+    @Test fun fingersKeepTheirNumbersAndLeaveOnce() {
+        val t = TouchState()
+        for (i in 10..14) assertTrue(t.down(i, i, i * 2))
+        assertFalse(t.down(99, 0, 0))
+        val all = t.report(0)
+        assertEquals(HidDescriptors.TOUCH_REPORT_LENGTH, all.size)
+        assertEquals(5, all.last().toInt())
+        assertEquals(null, t.up(99, 0))
+        val lifted = t.up(12, 1)!!
+        // Finger 12 is number 2: named once more, no longer touching.
+        assertArrayEquals(byteArrayOf(0, 2, 12, 0, 24, 0), lifted.copyOfRange(13, 19))
+        assertEquals(4, t.report(2).last().toInt())
+        t.down(99, -5, 99999)
+        assertArrayEquals(byteArrayOf(1, 2, 0, 0, -1, 127), t.report(3).copyOfRange(13, 19))
+    }
+
     @Test(timeout = 8000) fun aHangingToolIsGivenUp() {
         assertEquals("fine", RootHelper.run(listOf("echo", "fine"), 1))
         try {

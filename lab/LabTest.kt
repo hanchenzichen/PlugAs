@@ -138,6 +138,30 @@ object LabTest : HelperClient.Listener {
             val seen = HashMap<Int, Int>(); while (seen.size < 2) ev.next(3).let { seen[it.second] = it.third }
             println("    axes $seen"); expect(seen[0] == 127 && seen[16] == 1) { seen }; ev.close()
         }
+        check("touch screen: two fingers land, move and lift") {
+            c.unplug(); c.plug(PlugRequest(setOf(DeviceKind.TOUCHSCREEN))); ready()
+            val ev = Events(input("PlugAs PlugAs Touch")); Thread.sleep(300)
+            val t = TouchState(); val slots = HashMap<Int, IntArray>(); var slot = 0
+            fun show(data: ByteArray) {
+                c.send(DeviceKind.TOUCHSCREEN, data)
+                while (true) {
+                    val (type, code, v) = ev.q.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("no event")
+                    if (type == 0 && code == 0) break
+                    if (type != 3) continue
+                    if (code == 0x2f) slot = v
+                    val s = slots.getOrPut(slot) { intArrayOf(-1, 0, 0) }
+                    if (code == 0x39) s[0] = v; if (code == 0x35) s[1] = v; if (code == 0x36) s[2] = v
+                }
+            }
+            fun now() = slots.values.filter { it[0] >= 0 }.map { it[1] to it[2] }.sortedBy { it.first }
+            t.down(7, 100, 200); show(t.report(0)); expect(now() == listOf(100 to 200)) { now() }
+            t.down(9, 30000, 32767); show(t.report(10)); expect(now() == listOf(100 to 200, 30000 to 32767)) { now() }
+            t.move(7, 150, 250); show(t.report(20)); expect(now() == listOf(150 to 250, 30000 to 32767)) { now() }
+            show(t.up(7, 30)!!); expect(now() == listOf(30000 to 32767)) { now() }
+            show(TouchState.RELEASE); expect(now().isEmpty()) { now() }
+            ev.close(); c.unplug()
+            c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD))); ready(); input(name)
+        }
         check("a computer that stops listening: no key hangs, unplugging works") {
             // Nothing on the computer has the gamepad open now, so the kernel doesn't ask for its reports.
             fun press(i: Int) = c.send(DeviceKind.GAMEPAD, GamepadState(buttons = 1 shl i % 8).report())

@@ -46,7 +46,7 @@ class GadgetController(
     fun plug(request: PlugRequest): Plugged {
         if (plugged != null) throw PlugException(PlugError.ALREADY_PLUGGED, plugged.toString())
         if (!paths.gadgets.isDirectory) throw PlugException(PlugError.NO_CONFIGFS, paths.gadgets.path)
-        if (request.kinds.isEmpty() || request.kinds.any { it.stage != Stage.BUILT_IN }) {
+        if (request.kinds.isEmpty() || request.kinds.any { it !in DeviceKind.pluggable }) {
             throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
         }
         val image = checkImage(request)
@@ -289,6 +289,8 @@ class GadgetController(
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.POINTER_REPORT_LENGTH, HidDescriptors.POINTER)
             DeviceKind.GAMEPAD ->
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.GAMEPAD_REPORT_LENGTH, HidDescriptors.GAMEPAD)
+            DeviceKind.TOUCHSCREEN ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.TOUCH_REPORT_LENGTH, HidDescriptors.TOUCH)
             DeviceKind.DISK, DeviceKind.CDROM -> {
                 val cdrom = kind == DeviceKind.CDROM
                 val readOnly = cdrom || request.image?.writable != true
@@ -321,7 +323,7 @@ class GadgetController(
         for (kind in kinds) {
             val dir = File(ours, "functions/${functionName(kind)}")
             val node = when (kind) {
-                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD ->
+                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN ->
                     File(paths.dev, "hidg" + GadgetFs.read(File(dir, "dev")).substringAfter(':'))
                 DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + GadgetFs.read(File(dir, "port_num")))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
@@ -373,6 +375,7 @@ class GadgetController(
             DeviceKind.KEYBOARD -> "hid.keyboard"
             DeviceKind.MOUSE -> "hid.mouse"
             DeviceKind.GAMEPAD -> "hid.gamepad"
+            DeviceKind.TOUCHSCREEN -> "hid.touch"
             DeviceKind.DISK, DeviceKind.CDROM -> "mass_storage.disk"
             DeviceKind.SERIAL -> "acm.serial"
             DeviceKind.MIDI -> "midi.midi"
@@ -383,6 +386,7 @@ class GadgetController(
             DeviceKind.KEYBOARD -> "Keyboard"
             DeviceKind.MOUSE -> "Mouse"
             DeviceKind.GAMEPAD -> "Gamepad"
+            DeviceKind.TOUCHSCREEN -> "Touch"
             DeviceKind.DISK -> "Disk"
             DeviceKind.CDROM -> "CD-ROM"
             DeviceKind.SERIAL -> "Serial"
@@ -393,7 +397,7 @@ class GadgetController(
         /** Stable for one combination and at most four decimal digits, as the field is BCD. */
         fun revision(kinds: Set<DeviceKind>): Int {
             var bits = 0
-            for (k in kinds) bits = bits or (1 shl DeviceKind.builtIn.indexOf(k))
+            for (k in kinds) bits = bits or (1 shl DeviceKind.pluggable.indexOf(k))
             val n = 1 + bits
             return ((n / 1000 % 10) shl 12) or ((n / 100 % 10) shl 8) or ((n / 10 % 10) shl 4) or (n % 10)
         }

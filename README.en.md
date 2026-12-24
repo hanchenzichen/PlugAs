@@ -33,7 +33,8 @@ The app reads what your phone's kernel supports and sorts every device into four
 | Serial port | Text both ways | Passed | Untested |
 | MIDI | Multi-touch piano keys | Passed | Untested |
 | USB network, webcam | Takes you to Android's own feature | Not applicable | Untested |
-| Touchscreen, barcode scanner, sound card, security key, card reader, printer | Detection only, not made yet | Partly detected | Untested |
+| Touchscreen, barcode scanner | Detection only, not usable in the app yet; the code underneath is written | Touchscreen passed, scanning tested with drawn pictures only | Untested |
+| Sound card, security key, card reader, printer | Detection only, not made yet | Partly detected | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows.
 

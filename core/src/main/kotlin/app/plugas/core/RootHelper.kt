@@ -415,6 +415,7 @@ class RootHelper(
             DeviceKind.KEYBOARD -> listOf(KeyboardReport.RELEASE)
             DeviceKind.MOUSE -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
             DeviceKind.GAMEPAD -> listOf(GamepadState().report())
+            DeviceKind.TOUCHSCREEN -> listOf(TouchState.RELEASE)
             DeviceKind.MIDI -> listOf(Midi.ALL_NOTES_OFF)
             else -> emptyList()
         }

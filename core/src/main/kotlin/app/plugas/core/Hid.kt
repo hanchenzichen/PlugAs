@@ -62,6 +62,38 @@ object HidDescriptors {
         0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02, // X, Y, Z, Rz
         0xC0
     )
+
+    const val TOUCH_ID = 1
+    const val TOUCH_ID_LIMIT = 2
+    const val TOUCH_FINGERS = 5
+    const val TOUCH_MAX = 32767
+    const val TOUCH_REPORT_LENGTH = 1 + TOUCH_FINGERS * 6 + 3
+
+    private val FINGER = bytes(
+        0x05, 0x0D, 0x09, 0x22, 0xA1, 0x02, //   Finger, Logical
+        0x09, 0x42, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, // touching
+        0x95, 0x07, 0x81, 0x03, // padding
+        0x09, 0x51, 0x25, TOUCH_FINGERS - 1, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02, // which finger
+        0x05, 0x01, 0x26, 0xFF, 0x7F, 0x75, 0x10,
+        0x09, 0x30, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02, // X, Y
+        0xC0
+    )
+
+    /**
+     * A touch screen for five fingers. Windows asks the device how many fingers it takes, and
+     * older kernels (5.15 and 6.8 among them) can only answer that with zeros, so expect it to work with Linux and
+     * Android on the other end and to need a phone test with Windows.
+     */
+    val TOUCH = bytes(0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x85, TOUCH_ID) + // Touch Screen, Application
+        (1..TOUCH_FINGERS).fold(ByteArray(0)) { all, _ -> all + FINGER } +
+        bytes(
+            0x05, 0x0D, 0x55, 0x0C, 0x66, 0x01, 0x10, 0x27, 0xFF, 0xFF, 0x00, 0x00,
+            0x75, 0x10, 0x95, 0x01, 0x09, 0x56, 0x81, 0x02, // scan time in 0.1 ms
+            0x55, 0x00, 0x65, 0x00,
+            0x09, 0x54, 0x25, TOUCH_FINGERS, 0x75, 0x08, 0x81, 0x02, // fingers in this report
+            0x85, TOUCH_ID_LIMIT, 0x09, 0x55, 0xB1, 0x02, // most fingers at once
+            0xC0,
+        )
 }
 
 object Mod {
@@ -232,6 +264,78 @@ data class GamepadState(
         x.coerceIn(-127, 127).toByte(), y.coerceIn(-127, 127).toByte(),
         z.coerceIn(-127, 127).toByte(), rz.coerceIn(-127, 127).toByte(),
     )
+}
+
+/**
+ * Keeps track of the fingers on the screen. Every report names all of them, and a lifted finger is
+ * named once more so that the computer sees it go. Positions run from 0 to [HidDescriptors.TOUCH_MAX].
+ */
+class TouchState {
+    private class Finger(val pointer: Int, var x: Int, var y: Int)
+
+    /** The place in the array is the number the computer knows the finger by. */
+    private val fingers = arrayOfNulls<Finger>(HidDescriptors.TOUCH_FINGERS)
+
+    /** False if five fingers are down already; the extra one is ignored until it lifts. */
+    fun down(pointer: Int, x: Int, y: Int): Boolean {
+        if (fingers.any { it?.pointer == pointer }) return move(pointer, x, y)
+        val free = fingers.indexOfFirst { it == null }
+        if (free < 0) return false
+        fingers[free] = Finger(pointer, limit(x), limit(y))
+        return true
+    }
+
+    fun move(pointer: Int, x: Int, y: Int): Boolean {
+        val f = fingers.firstOrNull { it?.pointer == pointer } ?: return false
+        f.x = limit(x)
+        f.y = limit(y)
+        return true
+    }
+
+    /** Where the fingers are now. [millis] is any clock that runs evenly. */
+    fun report(millis: Long): ByteArray = encode(millis, emptyList())
+
+    /** Lifts one finger and gives the report that says so, or null if it was never counted. */
+    fun up(pointer: Int, millis: Long): ByteArray? {
+        val i = fingers.indexOfFirst { it?.pointer == pointer }
+        if (i < 0) return null
+        return encode(millis, listOf(i)).also { fingers[i] = null }
+    }
+
+    private fun encode(millis: Long, lifted: List<Int>): ByteArray {
+        val r = ByteArray(HidDescriptors.TOUCH_REPORT_LENGTH)
+        r[0] = HidDescriptors.TOUCH_ID.toByte()
+        var at = 1
+        var count = 0
+        for ((i, f) in fingers.withIndex()) {
+            if (f == null) continue
+            r[at] = if (i in lifted) 0 else 1
+            r[at + 1] = i.toByte()
+            put(r, at + 2, f.x)
+            put(r, at + 4, f.y)
+            at += 6
+            count++
+        }
+        put(r, r.size - 3, (millis * 10 and 0xFFFF).toInt())
+        r[r.size - 1] = count.toByte()
+        return r
+    }
+
+    private fun limit(v: Int) = v.coerceIn(0, HidDescriptors.TOUCH_MAX)
+
+    companion object {
+        private fun put(r: ByteArray, at: Int, v: Int) {
+            r[at] = v.toByte()
+            r[at + 1] = (v shr 8).toByte()
+        }
+
+        /** All five fingers up, whatever was down before. */
+        val RELEASE = ByteArray(HidDescriptors.TOUCH_REPORT_LENGTH).also { r ->
+            r[0] = HidDescriptors.TOUCH_ID.toByte()
+            for (i in 0 until HidDescriptors.TOUCH_FINGERS) r[2 + i * 6] = i.toByte()
+            r[r.size - 1] = HidDescriptors.TOUCH_FINGERS.toByte()
+        }
+    }
 }
 
 object Midi {
