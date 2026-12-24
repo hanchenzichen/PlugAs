@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas.lab
+
+import app.plugas.core.*
+import java.io.File
+
+/** Starts the real root helper inside the test machine, the same way the app starts it on a phone. */
+fun main(args: Array<String>) {
+    RootHelper(
+        System.`in`, System.out,
+        Paths(state = File(args[0]), media = File(args[1])),
+        property = { "" },
+    ).serve()
+    System.exit(0)
+}

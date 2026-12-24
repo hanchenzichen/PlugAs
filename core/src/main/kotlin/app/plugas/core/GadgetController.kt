@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas.core
+
+import java.io.File
+import java.io.IOException
+
+/** Runs a fixed program with separate arguments, never a shell line made from data. */
+typealias Exec = (List<String>) -> String
+
+data class Plugged(
+    val request: PlugRequest,
+    val controller: String,
+    /** The phone's own gadget that has to come back afterwards; empty if none was connected. */
+    val systemGadget: String,
+    val nodes: Map<DeviceKind, File>,
+)
+
+/**
+ * Switches the USB port between the phone's own identity and ours.
+ *
+ * The rule that keeps ADB and file transfer safe: the phone's gadget (usually g1) is only ever
+ * disconnected from the controller and connected again. Nothing inside it is created, changed or
+ * deleted. Our gadget is a separate directory that is built completely before the switch, so a
+ * mistake in it can't cost the phone its connection. ConfigFS lives in memory, so a restart always
+ * brings back the original state.
+ */
+class GadgetController(
+    private val paths: Paths,
+    private val journal: Journal,
+    private val scanner: Scanner,
+    private val controllerHint: () -> String,
+    private val exec: Exec,
+    private val startWatchdog: (ours: File, system: File?, controller: String) -> Watchdog,
+    private val log: (String) -> Unit,
+) {
+    private val ours = File(paths.gadgets, NAME)
+    private var watchdog: Watchdog? = null
+
+    @Volatile var plugged: Plugged? = null
+        private set
+
+    fun plug(request: PlugRequest): Plugged {
+        if (plugged != null) throw PlugException(PlugError.ALREADY_PLUGGED, plugged.toString())
+        if (!paths.gadgets.isDirectory) throw PlugException(PlugError.NO_CONFIGFS, paths.gadgets.path)
+        if (request.kinds.isEmpty() || request.kinds.any { it.stage != Stage.BUILT_IN }) {
+            throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
+        }
+        val image = checkImage(request)
+        if (hasLeftovers()) recover()
+
+        val gadgets = scanner.readGadgets()
+        val controller = Controllers.pick(paths, gadgets, controllerHint())
+            ?: throw PlugException(PlugError.NO_CONTROLLER, paths.controllers.path)
+        val system = gadgets.firstOrNull { it.controller == controller }?.name.orEmpty()
+
+        try {
+            build(request, image)
+        } catch (e: IOException) {
+            GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+            throw PlugException(PlugError.BUILD_FAILED, e.message.orEmpty(), e)
+        }
+
+        journal.beginSession(request.kinds.joinToString(",") { it.name })
+        val systemDir = if (system.isEmpty()) null else File(paths.gadgets, system)
+        watchdog = startWatchdog(ours, systemDir, controller)
+        try {
+            if (systemDir != null) {
+                try {
+                    GadgetFs.write(File(systemDir, "UDC"), "")
+                } catch (e: IOException) {
+                    throw PlugException(PlugError.SYSTEM_UNBIND_FAILED, e.message.orEmpty(), e)
+                }
+            }
+            try {
+                bind(ours, controller)
+            } catch (e: IOException) {
+                throw PlugException(PlugError.BIND_FAILED, e.message.orEmpty(), e)
+            }
+            val nodes = findNodes(request.kinds)
+            return Plugged(request, controller, system, nodes).also { plugged = it }
+        } catch (e: PlugException) {
+            log("plug failed, going back: ${e.message}")
+            val restored = try {
+                restore(system, controller)
+            } catch (r: PlugException) {
+                log("${r.message}")
+                false
+            }
+            if (!restored) throw PlugException(PlugError.RESTORE_INCOMPLETE, e.message.orEmpty(), e)
+            throw e
+        }
+    }
+
+    /** Call only after every device node is closed: old kernels crash if one outlives its gadget. */
+    fun unplug(keepGadget: Boolean = false) {
+        val p = plugged ?: throw PlugException(PlugError.NOT_PLUGGED, "")
+        // Stays set until the phone is back to normal, so that a failed attempt can be repeated.
+        if (!restore(p.systemGadget, p.controller, keepGadget)) {
+            throw PlugException(PlugError.RESTORE_INCOMPLETE, "${p.systemGadget} -> ${p.controller}")
+        }
+        plugged = null
+        // Nothing was connected when we started. Offer the phone's own gadget the port anyway.
+        if (p.systemGadget.isEmpty()) recover()
+    }
+
+    /** Disconnects from the computer but keeps the gadget, which wakes writers that are stuck. */
+    fun disconnect() {
+        if (plugged == null) return
+        try {
+            GadgetFs.write(File(ours, "UDC"), "")
+        } catch (e: IOException) {
+            log("disconnect: ${e.message}")
+        }
+    }
+
+    /** Clears up what an earlier session left behind and reconnects the phone's own gadget. */
+    fun recover(): Boolean {
+        if (plugged != null) return true
+        if (!hasLeftovers() && systemConnected()) return true
+        val gadgets = scanner.readGadgets()
+        val controller = Controllers.pick(paths, gadgets, controllerHint()) ?: return false
+        GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+        if (systemConnected()) return true
+        // Android always calls its own gadget g1; fall back to one that is ready to connect.
+        val system = gadgets.filter { it.name != NAME && it.linked.isNotEmpty() }
+            .let { list -> list.firstOrNull { it.name == "g1" } ?: list.firstOrNull() }
+        if (system != null) return restore(system.name, controller)
+        askAndroid()
+        return waitFor(SYSTEM_TRIES) { systemConnected() }
+    }
+
+    fun hasLeftovers(): Boolean = plugged == null && GadgetFs.inUse(ours)
+
+    fun state(): String {
+        val p = plugged ?: return STATE_NONE
+        return GadgetFs.read(File(paths.controllers, "${p.controller}/state")).ifEmpty { STATE_UNKNOWN }
+    }
+
+    /**
+     * True if the computer sends something on this node that has to be read: serial data, or the
+     * keyboard lights on kernels that can't route them over the control pipe.
+     */
+    fun sendsBack(kind: DeviceKind): Boolean = kind == DeviceKind.SERIAL ||
+        "hid" in kind.functions && GadgetFs.read(File(ours, "functions/${functionName(kind)}/no_out_endpoint")) != "1"
+
+    private fun systemConnected(): Boolean =
+        scanner.readGadgets().any { it.name != NAME && it.controller.isNotEmpty() }
+
+    private fun restore(system: String, controller: String, keepGadget: Boolean = false): Boolean {
+        if (keepGadget) disconnect() else GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+        val back = system.isEmpty() || reconnect(File(paths.gadgets, system), controller)
+        val released = GadgetFs.read(File(ours, "UDC")).isEmpty()
+        if (back && released) {
+            watchdog?.finish()
+            watchdog = null
+            journal.endSession()
+        }
+        return back && released
+    }
+
+    private fun reconnect(gadget: File, controller: String): Boolean {
+        val udc = File(gadget, "UDC")
+        for (attempt in 0 until 10) {
+            // Android may have reconnected by itself in the meantime, which is just as good.
+            if (GadgetFs.read(udc).isNotEmpty()) return true
+            try {
+                bind(gadget, controller)
+                return true
+            } catch (e: IOException) {
+                log("reconnect ${gadget.name}: ${e.message}")
+                Thread.sleep(200)
+            }
+        }
+        askAndroid()
+        return waitFor(SYSTEM_TRIES) { GadgetFs.read(udc).isNotEmpty() }
+    }
+
+    /**
+     * Android may have emptied its gadget while it was disconnected, or a part of it, such as ADB,
+     * isn't ready. Switching Android's own USB setting off and on makes it set everything up again.
+     */
+    private fun askAndroid() {
+        fun svc(vararg words: String): String = try {
+            exec(listOf("svc", "usb") + words)
+        } catch (e: IOException) {
+            log("svc usb ${words.first()}: ${e.message}")
+            ""
+        }
+        log("asking Android to set up USB again")
+        val functions = svc("getFunctions").lines().last().trim()
+        svc("resetUsbGadget")
+        if (waitFor(10) { systemConnected() }) return
+        svc("setFunctions")
+        if (functions.matches(Regex("[a-z0-9_]+(,[a-z0-9_]+)*"))) svc("setFunctions", functions)
+    }
+
+    private fun waitFor(tries: Int, done: () -> Boolean): Boolean {
+        for (attempt in 0 until tries) {
+            if (done()) return true
+            Thread.sleep(200)
+        }
+        return done()
+    }
+
+    private fun bind(gadget: File, controller: String) {
+        val udc = File(gadget, "UDC")
+        GadgetFs.write(udc, controller)
+        if (GadgetFs.read(udc) != controller) throw IOException("${udc.path}: the kernel did not keep $controller")
+    }
+
+    private fun checkImage(request: PlugRequest): File? {
+        if (DeviceKind.DISK !in request.kinds && DeviceKind.CDROM !in request.kinds) return null
+        val image = request.image ?: throw PlugException(PlugError.BAD_IMAGE, "none chosen")
+        val file = try {
+            Images.require(paths, image.path)
+        } catch (e: IOException) {
+            throw PlugException(PlugError.BAD_IMAGE, e.message.orEmpty(), e)
+        }
+        // Two writers on one file system would destroy it.
+        val target = file.path
+        for (g in GadgetFs.list(paths.gadgets)) for (f in GadgetFs.list(File(g, "functions"))) {
+            for (lun in GadgetFs.list(f).filter { it.name.startsWith("lun.") }) {
+                val used = GadgetFs.read(File(lun, "file"))
+                if (g.name != NAME && used.isNotEmpty() && File(used).canonicalPath == target) {
+                    throw PlugException(PlugError.IMAGE_IN_USE, g.name)
+                }
+            }
+        }
+        return file
+    }
+
+    private fun build(request: PlugRequest, image: File?) {
+        val kinds = request.kinds
+        if (!ours.exists()) GadgetFs.mkdir(ours)
+        // The Linux Foundation's numbers for a gadget made of several functions.
+        GadgetFs.write(File(ours, "idVendor"), "0x1d6b")
+        GadgetFs.write(File(ours, "idProduct"), "0x0104")
+        // Windows remembers a device by its numbers, so every combination gets a revision of its own.
+        GadgetFs.write(File(ours, "bcdDevice"), "0x%04x".format(revision(kinds)))
+        GadgetFs.write(File(ours, "bcdUSB"), "0x0200")
+        // "See the interface association": needed for functions with more than one interface.
+        GadgetFs.write(File(ours, "bDeviceClass"), "0xEF")
+        GadgetFs.write(File(ours, "bDeviceSubClass"), "0x02")
+        GadgetFs.write(File(ours, "bDeviceProtocol"), "0x01")
+
+        val strings = File(ours, "strings/$ENGLISH")
+        GadgetFs.mkdir(strings)
+        GadgetFs.write(File(strings, "manufacturer"), "PlugAs")
+        GadgetFs.write(File(strings, "product"), "PlugAs " + kinds.sorted().joinToString("+") { usbName(it) })
+        // Deliberately not the phone's serial number.
+        GadgetFs.write(File(strings, "serialnumber"), "PLUGAS%04X".format(revision(kinds)))
+
+        val config = File(ours, "configs/c.1")
+        GadgetFs.mkdir(config)
+        GadgetFs.write(File(config, "MaxPower"), "100")
+        val configStrings = File(config, "strings/$ENGLISH")
+        GadgetFs.mkdir(configStrings)
+        GadgetFs.write(File(configStrings, "configuration"), "PlugAs")
+
+        for (kind in kinds.sorted()) {
+            val function = File(ours, "functions/${functionName(kind)}")
+            GadgetFs.mkdir(function)
+            configure(kind, function, request, image)
+            GadgetFs.link(File(config, function.name), function)
+        }
+    }
+
+    private fun configure(kind: DeviceKind, dir: File, request: PlugRequest, image: File?) {
+        when (kind) {
+            DeviceKind.KEYBOARD -> {
+                hid(dir, protocol = 1, subclass = 1, length = 8, HidDescriptors.KEYBOARD)
+            }
+            DeviceKind.MOUSE ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.POINTER_REPORT_LENGTH, HidDescriptors.POINTER)
+            DeviceKind.GAMEPAD ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.GAMEPAD_REPORT_LENGTH, HidDescriptors.GAMEPAD)
+            DeviceKind.DISK, DeviceKind.CDROM -> {
+                val cdrom = kind == DeviceKind.CDROM
+                val readOnly = cdrom || request.image?.writable != true
+                val lun = File(dir, "lun.0")
+                // These must be set before the file: the kernel locks them once a medium is in.
+                GadgetFs.write(File(lun, "removable"), "1")
+                GadgetFs.write(File(lun, "cdrom"), if (cdrom) "1" else "0")
+                GadgetFs.write(File(lun, "ro"), if (readOnly) "1" else "0")
+                GadgetFs.writeOptional(File(lun, "nofua"), "0")
+                GadgetFs.write(File(lun, "file"), image!!.path)
+            }
+            DeviceKind.MIDI -> GadgetFs.write(File(dir, "id"), MIDI_ID)
+            else -> Unit
+        }
+    }
+
+    private fun hid(dir: File, protocol: Int, subclass: Int, length: Int, descriptor: ByteArray) {
+        GadgetFs.write(File(dir, "protocol"), protocol.toString())
+        GadgetFs.write(File(dir, "subclass"), subclass.toString())
+        GadgetFs.write(File(dir, "report_length"), length.toString())
+        // Lights such as Caps Lock then travel over the control pipe, so nobody has to read them.
+        // Unread lights on an endpoint of their own can stall the keyboard on some computers.
+        GadgetFs.writeOptional(File(dir, "no_out_endpoint"), "1")
+        GadgetFs.write(File(dir, "report_desc"), descriptor)
+    }
+
+    /** Device numbers depend on what else exists on the phone, so they are read and never assumed. */
+    private fun findNodes(kinds: Set<DeviceKind>): Map<DeviceKind, File> {
+        val nodes = LinkedHashMap<DeviceKind, File>()
+        for (kind in kinds) {
+            val dir = File(ours, "functions/${functionName(kind)}")
+            val node = when (kind) {
+                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD ->
+                    File(paths.dev, "hidg" + GadgetFs.read(File(dir, "dev")).substringAfter(':'))
+                DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + GadgetFs.read(File(dir, "port_num")))
+                DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
+                else -> null
+            } ?: continue
+            waitFor(node)
+            if (kind == DeviceKind.SERIAL) makeRaw(node)
+            nodes[kind] = node
+        }
+        return nodes
+    }
+
+    /** Otherwise the port behaves like a text console: it echoes input and rewrites line breaks. */
+    private fun makeRaw(node: File) {
+        try {
+            exec(listOf("stty", "-F", node.path, "raw", "-echo"))
+        } catch (e: IOException) {
+            log("serial port stays in console mode: ${e.message}")
+        }
+    }
+
+    private fun midiCard(): String {
+        for (attempt in 0 until 30) {
+            for (card in GadgetFs.list(paths.asound).filter { it.name.matches(Regex("card\\d+")) }) {
+                if (GadgetFs.read(File(card, "id")) == MIDI_ID) return card.name.removePrefix("card")
+            }
+            Thread.sleep(100)
+        }
+        throw PlugException(PlugError.NODE_MISSING, "no sound card for MIDI")
+    }
+
+    private fun waitFor(node: File) {
+        for (attempt in 0 until 30) {
+            if (node.exists()) return
+            Thread.sleep(100)
+        }
+        throw PlugException(PlugError.NODE_MISSING, node.path)
+    }
+
+    companion object {
+        const val NAME = "plugas"
+        const val MIDI_ID = "PlugAs"
+        private const val SYSTEM_TRIES = 25
+        const val STATE_NONE = "none"
+        const val STATE_UNKNOWN = "unknown"
+        private const val ENGLISH = "0x409"
+
+        fun functionName(kind: DeviceKind): String = when (kind) {
+            DeviceKind.KEYBOARD -> "hid.keyboard"
+            DeviceKind.MOUSE -> "hid.mouse"
+            DeviceKind.GAMEPAD -> "hid.gamepad"
+            DeviceKind.DISK, DeviceKind.CDROM -> "mass_storage.disk"
+            DeviceKind.SERIAL -> "acm.serial"
+            DeviceKind.MIDI -> "midi.midi"
+            else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
+        }
+
+        private fun usbName(kind: DeviceKind): String = when (kind) {
+            DeviceKind.KEYBOARD -> "Keyboard"
+            DeviceKind.MOUSE -> "Mouse"
+            DeviceKind.GAMEPAD -> "Gamepad"
+            DeviceKind.DISK -> "Disk"
+            DeviceKind.CDROM -> "CD-ROM"
+            DeviceKind.SERIAL -> "Serial"
+            DeviceKind.MIDI -> "MIDI"
+            else -> kind.name
+        }
+
+        /** Stable for one combination and at most four decimal digits, as the field is BCD. */
+        fun revision(kinds: Set<DeviceKind>): Int {
+            var bits = 0
+            for (k in kinds) bits = bits or (1 shl DeviceKind.builtIn.indexOf(k))
+            val n = 1 + bits
+            return ((n / 1000 % 10) shl 12) or ((n / 100 % 10) shl 8) or ((n / 10 % 10) shl 4) or (n % 10)
+        }
+    }
+}

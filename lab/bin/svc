@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stand-in for Android's svc: sets the phone's own gadget up again, as the USB service would.
+[ "$2" = getFunctions ] && echo ncm
+if [ "$2" = setFunctions ] && [ -n "$3" ]; then
+  [ -L /config/usb_gadget/g1/configs/b.1/f1 ] || ln -s /config/usb_gadget/g1/functions/ncm.0 /config/usb_gadget/g1/configs/b.1/f1
+  echo dummy_udc.0 > /config/usb_gadget/g1/UDC
+fi
+exit 0

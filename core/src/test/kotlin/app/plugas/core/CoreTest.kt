@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas.core
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+
+class CoreTest {
+    private fun scan(vararg p: Pair<String, ProbeResult>, hidInUse: Int = 0) = ScanReport(
+        "5.15", "enforcing", true, listOf(ControllerInfo("a600000.dwc3", "configured", "super-speed")),
+        listOf(GadgetInfo("g1", "a600000.dwc3", listOf("ffs.adb"), listOf("ffs.adb"))), mapOf(*p), mapOf("x" to "why"), hidInUse, "KEYBOARD",
+    )
+
+    @Test fun everyPrintableAsciiCharacterCanBeTyped() {
+        val all = (' '..'~').joinToString("") + "\n\t"
+        val typed = UsLayout.type(all)
+        assertEquals("", typed.skipped)
+        assertEquals(all.length, typed.strokes.toSet().size)
+    }
+
+    @Test fun knownKeysMatchTheUsageTables() {
+        assertEquals(KeyStroke(0x04), UsLayout.strokeFor('a'))
+        assertEquals(KeyStroke(0x1D, Mod.SHIFT), UsLayout.strokeFor('Z'))
+        assertEquals(KeyStroke(0x27), UsLayout.strokeFor('0'))
+        assertEquals(KeyStroke(0x1F, Mod.SHIFT), UsLayout.strokeFor('@'))
+        assertEquals(KeyStroke(0x31), UsLayout.strokeFor('\\'))
+        assertEquals(KeyStroke(0x38, Mod.SHIFT), UsLayout.strokeFor('?'))
+    }
+
+    @Test fun chineseIsReportedAsSkippedAndNeverDeletedOnTheComputer() {
+        assertEquals("你好", UsLayout.type("a你好b").skipped)
+        // Removing characters that never arrived must not eat the text before them.
+        assertEquals(emptyList<KeyStroke>(), UsLayout.edit("a你", "a").strokes)
+        assertEquals(listOf(KeyStroke(Key.BACKSPACE), KeyStroke(0x06)), UsLayout.edit("ab", "ac").strokes)
+    }
+
+    @Test fun longMouseMovesArriveInFull() {
+        val parts = MouseReport.move(1, 400, -130)
+        assertEquals(400, parts.sumOf { it[2].toInt() })
+        assertEquals(-130, parts.sumOf { it[3].toInt() })
+        assertTrue(parts.all { it.size == HidDescriptors.POINTER_REPORT_LENGTH && it[1].toInt() == 1 })
+    }
+
+    @Test fun messagesSurviveTheTrip() {
+        val report = scan("hid" to ProbeResult.OK)
+        assertEquals(report, Wire.decodeScan(Wire.encode(report)))
+        val request = PlugRequest(setOf(DeviceKind.DISK, DeviceKind.KEYBOARD), DiskImage("/data/media/0/PlugAs/U盘.img", true))
+        assertEquals(request, Wire.decodePlug(Wire.encode(request)))
+        val (kind, data) = Wire.decodeData(Wire.encodeData(DeviceKind.SERIAL, byteArrayOf(1, 2)))
+        assertEquals(DeviceKind.SERIAL, kind)
+        assertArrayEquals(byteArrayOf(1, 2), data)
+    }
+
+    @Test fun verdictsExplainThemselves() {
+        val r = scan("hid" to ProbeResult.SLOTS_FULL, "uvc" to ProbeResult.PRESENT, "acm" to ProbeResult.CRASHED, "midi" to ProbeResult.REFUSED)
+        assertEquals(Reason.HID_SLOTS_FULL, Compatibility.verdict(DeviceKind.KEYBOARD, r).reason)
+        assertEquals(Support.YES, Compatibility.verdict(DeviceKind.WEBCAM, r).support)
+        assertEquals(Verdict(Support.UNKNOWN, Reason.PROBE_CRASHED, "acm"), Compatibility.verdict(DeviceKind.SERIAL, r))
+        assertEquals(Reason.GADGET_REFUSED, Compatibility.verdict(DeviceKind.MIDI, r).reason)
+        assertEquals(Reason.DRIVER_MISSING, Compatibility.verdict(DeviceKind.PRINTER, r).reason)
+    }
+
+    @Test fun combinationsRespectTheKernelsLimits() {
+        val r = scan("hid" to ProbeResult.OK, "mass_storage" to ProbeResult.OK, hidInUse = 2)
+        val hid = setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE)
+        assertFalse(Compatibility.check(hid, r).blocked)
+        assertEquals(listOf(ComboProblem.HID_SLOTS), Compatibility.check(hid + DeviceKind.GAMEPAD, r).problems)
+        assertEquals(listOf(ComboProblem.TWO_DISKS), Compatibility.check(setOf(DeviceKind.DISK, DeviceKind.CDROM), r).problems)
+    }
+
+    @Test fun everyCombinationLooksDifferentToWindows() {
+        val kinds = DeviceKind.builtIn
+        val seen = HashSet<Int>()
+        for (bits in 1 until (1 shl kinds.size)) {
+            val r = GadgetController.revision(kinds.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet())
+            assertTrue("%04x".format(r).all { it.isDigit() })
+            assertTrue(seen.add(r))
+        }
+    }
+
+    @Test fun shellQuotingHoldsAgainstHostilePaths() {
+        val nasty = "/data/it's; \$(reboot) `id` \"x\"\\"
+        val said = RootHelper.run(listOf("sh", "-c", "printf %s " + HelperMain.quote(nasty)))
+        assertEquals(nasty, said)
+    }
+
+    @Test fun onlyImagesInSharedStorageAreAccepted() {
+        val root = Files.createTempDirectory("plugas").toFile()
+        val paths = Paths(state = File(root, "state"), media = File(root, "media/0").apply { mkdirs() })
+        val good = File(paths.media, "Download/a.iso").apply { parentFile.mkdirs(); writeBytes(ByteArray(4096)) }
+        assertEquals(good.canonicalFile, Images.require(paths, good.path))
+        val outside = File(root, "b.img").apply { writeBytes(ByteArray(4096)) }
+        Files.createSymbolicLink(File(paths.media, "link.img").toPath(), outside.toPath())
+        File(paths.media, "photo.jpg").writeBytes(ByteArray(4096))
+        for (bad in listOf(outside.path, "${paths.media}/link.img", "${paths.media}/photo.jpg", "/dev/zero", "${paths.media}/../0/../../b.img")) {
+            try {
+                Images.require(paths, bad)
+                fail("accepted $bad")
+            } catch (_: IOException) {
+            }
+        }
+        assertEquals(listOf(ImageFile(good.path, 4096)), Images.find(paths))
+        root.deleteRecursively()
+    }
+
+    @Test fun anExistingImageIsNeverOverwritten() {
+        val root = Files.createTempDirectory("plugas").toFile()
+        val paths = Paths(state = File(root, "state"), media = root)
+        val old = File(root, "PlugAs/mine.img").apply { parentFile.mkdirs(); writeText("precious") }
+        try {
+            Images.create(paths, "mine", Fat32.MIN_SIZE) { "" }
+            fail("overwrote")
+        } catch (e: PlugException) {
+            assertEquals("precious", old.readText())
+        }
+        for (name in listOf("../x", ".hidden", "a/b", "")) try {
+            Images.create(paths, name, Fat32.MIN_SIZE) { "" }
+            fail("accepted '$name'")
+        } catch (e: PlugException) {
+            assertEquals(PlugError.BAD_IMAGE, e.code)
+        }
+        root.deleteRecursively()
+    }
+
+    @Test fun aRestartInTheMiddleOfATestIsRemembered() {
+        val dir = Files.createTempDirectory("plugas").toFile()
+        val before = Journal(dir) { "boot-1" }
+        before.beginProbe("uvc")
+        before.beginSession("KEYBOARD,DISK")
+        // The same boot: the app merely started again, nothing crashed.
+        Journal(dir) { "boot-1" }.run { absorbCrash(); assertEquals(emptySet<String>(), crashedProbes()) }
+        before.beginProbe("uvc")
+        val after = Journal(dir) { "boot-2" }
+        after.absorbCrash()
+        assertEquals(setOf("uvc"), after.crashedProbes())
+        assertEquals("KEYBOARD,DISK", after.lastFailure())
+        after.forgetCrashes()
+        assertEquals("", after.lastFailure())
+        dir.deleteRecursively()
+    }
+}

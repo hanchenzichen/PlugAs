@@ -1,0 +1,17 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  apk:
+    # The Debian build tools that tools/build-apk.sh uses come from this Ubuntu release.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends aapt apksigner zipalign dalvik-exchange dexdump
+      - run: tools/build-apk.sh
+      - run: tools/run-tests.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugas-debug-apk
+          path: build/plugas-debug.apk

@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas.core
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** The app's end of the pipe to the root helper. Calls block, so use them off the main thread. */
+class HelperClient(private val process: Process, private val listener: Listener) {
+    interface Listener {
+        /** State of the USB port as the kernel names it, for example "configured". */
+        fun onState(state: String)
+        fun onData(kind: DeviceKind, data: ByteArray)
+        /** The computer stopped reading, so waiting input was dropped. */
+        fun onStalled(kind: DeviceKind)
+        fun onLog(line: String)
+        /** The helper ended. By then it, or its watchdog, has given the USB port back. */
+        fun onClosed()
+    }
+
+    private val output = DataOutputStream(process.outputStream.buffered())
+    private val waiting = ConcurrentHashMap<Int, CompletableFuture<ByteArray>>()
+    private val nextId = AtomicInteger(1)
+    @Volatile private var closed = false
+
+    /** Waits for the helper's greeting. A root prompt may be on screen, so allow a generous [seconds]. */
+    fun connect(seconds: Long) {
+        val greeted = CompletableFuture<Unit>()
+        thread(name = "helper-errors", isDaemon = true) {
+            try {
+                process.errorStream.bufferedReader().forEachLine { listener.onLog(it) }
+            } catch (_: IOException) {
+            }
+        }
+        thread(name = "helper-input", isDaemon = true) {
+            try {
+                val input = process.inputStream.buffered()
+                awaitGreeting(input)
+                greeted.complete(Unit)
+                receive(DataInputStream(input))
+            } catch (e: IOException) {
+                greeted.completeExceptionally(e)
+            } finally {
+                closed = true
+                for (w in waiting.values) w.completeExceptionally(IOException("helper ended"))
+                waiting.clear()
+                listener.onClosed()
+            }
+        }
+        try {
+            greeted.get(seconds, TimeUnit.SECONDS)
+        } catch (e: ExecutionException) {
+            close()
+            throw IOException("no root helper: ${e.cause?.message}", e)
+        } catch (e: TimeoutException) {
+            close()
+            process.destroy()
+            throw IOException("root helper did not answer", e)
+        }
+    }
+
+    fun scan(): ScanReport = Wire.decodeScan(call(Wire.SCAN, ByteArray(0), 60))
+
+    fun plug(request: PlugRequest) {
+        call(Wire.PLUG, Wire.encode(request), 60)
+    }
+
+    fun unplug() {
+        call(Wire.UNPLUG, ByteArray(0), 60)
+    }
+
+    fun recover() {
+        call(Wire.RECOVER, ByteArray(0), 60)
+    }
+
+    fun forgetCrashes() {
+        call(Wire.FORGET, ByteArray(0), 60)
+    }
+
+    fun images(): List<ImageFile> = Wire.decodeImages(call(Wire.LIST_IMAGES, ByteArray(0), 60))
+
+    fun createImage(name: String, size: Long): ImageFile = Wire.decodeImages(
+        call(Wire.CREATE_IMAGE, Wire.body { writeUTF(name); writeLong(size) }, 600)
+    ).single()
+
+    /** Fire and forget: key presses must not wait for an answer. */
+    fun send(kind: DeviceKind, data: ByteArray) {
+        if (closed) return
+        try {
+            Wire.write(output, Wire.SEND, 0, Wire.encodeData(kind, data))
+        } catch (_: IOException) {
+            // The input thread reports the end of the helper.
+        }
+    }
+
+    /** Ends the helper, which first gives the USB port back. */
+    fun close() {
+        try {
+            process.outputStream.close()
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun call(type: Int, body: ByteArray, seconds: Long): ByteArray {
+        val id = nextId.getAndIncrement()
+        val future = CompletableFuture<ByteArray>()
+        waiting[id] = future
+        if (closed) {
+            waiting.remove(id)
+            throw IOException("helper ended")
+        }
+        try {
+            Wire.write(output, type, id, body)
+            return future.get(seconds, TimeUnit.SECONDS)
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } catch (e: TimeoutException) {
+            throw IOException("no answer to request $type", e)
+        } finally {
+            waiting.remove(id)
+        }
+    }
+
+    private fun receive(input: DataInputStream) {
+        while (true) {
+            val frame = Wire.read(input)
+            when (frame.type) {
+                Wire.OK -> waiting[frame.id]?.complete(frame.body)
+                Wire.ERROR -> waiting[frame.id]?.completeExceptionally(Wire.decodeError(frame.body))
+                Wire.EVENT_STATE -> listener.onState(Wire.decodeText(frame.body))
+                Wire.EVENT_DATA -> Wire.decodeData(frame.body).let { listener.onData(it.first, it.second) }
+                Wire.EVENT_STALLED -> listener.onStalled(DeviceKind.valueOf(Wire.decodeText(frame.body)))
+                Wire.EVENT_LOG -> listener.onLog(Wire.decodeText(frame.body))
+            }
+        }
+    }
+
+    /** A root manager may print a notice of its own first, so everything before the greeting is skipped. */
+    private fun awaitGreeting(input: InputStream) {
+        val window = StringBuilder()
+        while (window.length < 65536) {
+            val c = input.read()
+            if (c < 0) throw IOException(window.toString().trim().takeLast(300).ifEmpty { "root was refused" })
+            window.append(c.toChar())
+            if (window.endsWith(Wire.MAGIC)) return
+        }
+        throw IOException("unexpected output")
+    }
+}

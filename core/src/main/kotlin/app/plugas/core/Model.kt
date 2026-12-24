@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas.core
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+
+enum class ProbeResult {
+    /** The kernel created a test instance. */
+    OK,
+
+    /** Already set up by the phone maker, so it was not tested again. */
+    PRESENT,
+
+    /** The kernel has no such driver. */
+    MISSING,
+
+    /** All four HID slots are taken. */
+    SLOTS_FULL,
+
+    /** The phone restarted during an earlier test of this one, so it is skipped from then on. */
+    CRASHED,
+
+    /** The kernel doesn't even allow an empty gadget next to the phone's own one. */
+    REFUSED,
+    FAILED,
+}
+
+data class ControllerInfo(val name: String, val state: String, val maxSpeed: String)
+
+data class GadgetInfo(val name: String, val controller: String, val functions: List<String>, val linked: List<String>)
+
+data class ScanReport(
+    val kernel: String,
+    val selinux: String,
+    val configFs: Boolean,
+    val controllers: List<ControllerInfo>,
+    val gadgets: List<GadgetInfo>,
+    val probes: Map<String, ProbeResult>,
+    val probeErrors: Map<String, String>,
+    val hidInUse: Int,
+    /** Set when an earlier session ended without cleaning up, for example because the phone restarted. */
+    val lastFailure: String,
+)
+
+/** What to plug in. [image] is used by DISK and CDROM only. */
+data class PlugRequest(val kinds: Set<DeviceKind>, val image: DiskImage? = null)
+
+data class DiskImage(val path: String, val writable: Boolean)
+
+data class ImageFile(val path: String, val size: Long)
+
+/** Raised for anything the user should read about. [code] picks the wording, [detail] is technical. */
+class PlugException(val code: PlugError, val detail: String, cause: Throwable? = null) :
+    Exception("$code: $detail", cause)
+
+enum class PlugError {
+    NO_CONFIGFS,
+    NO_CONTROLLER,
+    ALREADY_PLUGGED,
+    NOT_PLUGGED,
+    BAD_REQUEST,
+    BAD_IMAGE,
+    IMAGE_IN_USE,
+    BUILD_FAILED,
+    SYSTEM_UNBIND_FAILED,
+    BIND_FAILED,
+    NODE_MISSING,
+    NODE_STUCK,
+    RESTORE_INCOMPLETE,
+    NO_SPACE,
+    INTERNAL,
+}
+
+/** Messages between the app and the root helper. Both ends come from one APK, so no versioning. */
+object Wire {
+    const val MAGIC = "PLUGAS-HELPER-1\n"
+    const val MAX_FRAME = 1 shl 20
+
+    // Requests
+    const val SCAN = 1
+    const val PLUG = 2
+    const val UNPLUG = 3
+    const val SEND = 4
+    const val LIST_IMAGES = 5
+    const val CREATE_IMAGE = 6
+    const val RECOVER = 7
+    const val FORGET = 8
+
+    // Replies
+    const val OK = 100
+    const val ERROR = 101
+
+    // Events
+    const val EVENT_STATE = 120
+    const val EVENT_DATA = 121
+    const val EVENT_STALLED = 122
+    const val EVENT_LOG = 123
+
+    class Frame(val type: Int, val id: Int, val body: ByteArray)
+
+    fun write(out: DataOutputStream, type: Int, id: Int, body: ByteArray) {
+        require(body.size <= MAX_FRAME) { "frame too large" }
+        synchronized(out) {
+            out.writeInt(body.size)
+            out.writeByte(type)
+            out.writeInt(id)
+            out.write(body)
+            out.flush()
+        }
+    }
+
+    fun read(input: DataInputStream): Frame {
+        val size = input.readInt()
+        if (size < 0 || size > MAX_FRAME) throw java.io.IOException("bad frame size $size")
+        val type = input.readUnsignedByte()
+        val id = input.readInt()
+        val body = ByteArray(size)
+        input.readFully(body)
+        return Frame(type, id, body)
+    }
+
+    inline fun body(block: DataOutputStream.() -> Unit): ByteArray {
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).block()
+        return bytes.toByteArray()
+    }
+
+    fun reader(body: ByteArray) = DataInputStream(java.io.ByteArrayInputStream(body))
+
+    private inline fun <T> DataOutputStream.list(items: Collection<T>, each: (T) -> Unit) {
+        writeInt(items.size)
+        for (i in items) each(i)
+    }
+
+    private inline fun <T> DataInputStream.list(each: () -> T): List<T> {
+        val n = readInt()
+        val out = ArrayList<T>()
+        for (i in 0 until n) out.add(each())
+        return out
+    }
+
+    fun encode(r: ScanReport): ByteArray = body {
+        writeUTF(r.kernel)
+        writeUTF(r.selinux)
+        writeBoolean(r.configFs)
+        list(r.controllers) { writeUTF(it.name); writeUTF(it.state); writeUTF(it.maxSpeed) }
+        list(r.gadgets) { g ->
+            writeUTF(g.name)
+            writeUTF(g.controller)
+            list(g.functions) { writeUTF(it) }
+            list(g.linked) { writeUTF(it) }
+        }
+        list(r.probes.entries) { writeUTF(it.key); writeUTF(it.value.name) }
+        list(r.probeErrors.entries) { writeUTF(it.key); writeUTF(it.value) }
+        writeInt(r.hidInUse)
+        writeUTF(r.lastFailure)
+    }
+
+    fun decodeScan(body: ByteArray): ScanReport = reader(body).run {
+        ScanReport(
+            kernel = readUTF(),
+            selinux = readUTF(),
+            configFs = readBoolean(),
+            controllers = list { ControllerInfo(readUTF(), readUTF(), readUTF()) },
+            gadgets = list { GadgetInfo(readUTF(), readUTF(), list { readUTF() }, list { readUTF() }) },
+            probes = list { readUTF() to ProbeResult.valueOf(readUTF()) }.toMap(),
+            probeErrors = list { readUTF() to readUTF() }.toMap(),
+            hidInUse = readInt(),
+            lastFailure = readUTF(),
+        )
+    }
+
+    fun encode(r: PlugRequest): ByteArray = body {
+        list(r.kinds) { writeUTF(it.name) }
+        writeBoolean(r.image != null)
+        if (r.image != null) {
+            writeUTF(r.image.path)
+            writeBoolean(r.image.writable)
+        }
+    }
+
+    fun decodePlug(body: ByteArray): PlugRequest = reader(body).run {
+        val kinds = list { DeviceKind.valueOf(readUTF()) }.toSet()
+        PlugRequest(kinds, if (readBoolean()) DiskImage(readUTF(), readBoolean()) else null)
+    }
+
+    fun encodeImages(images: List<ImageFile>): ByteArray = body {
+        list(images) { writeUTF(it.path); writeLong(it.size) }
+    }
+
+    fun decodeImages(body: ByteArray): List<ImageFile> =
+        reader(body).run { list { ImageFile(readUTF(), readLong()) } }
+
+    fun encodeError(e: PlugException): ByteArray = body { writeUTF(e.code.name); writeUTF(e.detail.take(4000)) }
+
+    fun decodeError(body: ByteArray): PlugException =
+        reader(body).run { PlugException(PlugError.valueOf(readUTF()), readUTF()) }
+
+    fun encodeData(kind: DeviceKind, data: ByteArray): ByteArray = body {
+        writeByte(kind.ordinal)
+        write(data)
+    }
+
+    fun decodeData(body: ByteArray): Pair<DeviceKind, ByteArray> =
+        DeviceKind.values()[body[0].toInt()] to body.copyOfRange(1, body.size)
+
+    fun text(s: String): ByteArray = body { writeUTF(s) }
+
+    fun decodeText(body: ByteArray): String = reader(body).readUTF()
+}
