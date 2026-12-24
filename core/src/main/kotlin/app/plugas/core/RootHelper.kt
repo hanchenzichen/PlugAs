@@ -109,6 +109,7 @@ class RootHelper(
             ByteArray(0)
         }
         Wire.CHECK -> Wire.encode(check(DeviceKind.valueOf(Wire.decodeText(frame.body))))
+        Wire.MEASURE -> Wire.encode(measure(Wire.reader(frame.body).readInt()))
         Wire.RECOVER -> {
             if (controller.plugged != null) unplug()
             if (!controller.recover()) throw PlugException(PlugError.RESTORE_INCOMPLETE, "recover")
@@ -216,6 +217,35 @@ class RootHelper(
         return CheckReport(kind, lines)
     }
 
+    /** Typing has to wait while this runs, so it ends after a few seconds whatever happens. */
+    private fun measure(presses: Int): Delay {
+        val keyboard = synchronized(channels) { channels[DeviceKind.KEYBOARD] }
+        if (keyboard == null || !hostReady) throw PlugException(PlugError.BAD_REQUEST, "no computer on the keyboard")
+        val press = KeyboardReport.press(0, Key.CAPS_LOCK)
+        val out = ArrayList<Int>()
+        val end = System.nanoTime() + MEASURE_SECONDS * 1_000_000_000L
+        val lights = keyboard.lights()
+        var pressed = 0
+        while (pressed < presses && System.nanoTime() - end < 0) {
+            lights.clear()
+            val start = System.nanoTime()
+            keyboard.send(press)
+            val answer = lights.poll(1, TimeUnit.SECONDS)
+            keyboard.send(KeyboardReport.RELEASE)
+            pressed++
+            // No light: a phone or a game console, for example. Trying on would tell nothing.
+            if (answer == null) break
+            out.add(((answer - start) / 1000).toInt())
+            // Uneven pauses, so that the presses don't fall into step with the computer's polling.
+            Thread.sleep(15L + pressed * 7 % 20)
+        }
+        if (pressed % 2 == 1) {
+            keyboard.send(press)
+            keyboard.send(KeyboardReport.RELEASE)
+        }
+        return Delay(out)
+    }
+
     private fun waitUntil(seconds: Int, done: () -> Boolean): Boolean {
         val end = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() - end < 0) {
@@ -276,8 +306,11 @@ class RootHelper(
         @Volatile private var sink: FileChannel? = null
         @Volatile private var source: FileChannel? = null
         private val writer = thread(name = "write-$kind", isDaemon = true) { writeLoop() }
-        private val reader =
-            if (controller.sendsBack(kind)) thread(name = "read-$kind", isDaemon = true) { readLoop() } else null
+
+        /** When Caps Lock changed its light, in [System.nanoTime]. It may be on from the start. */
+        private val capsChanges = ArrayBlockingQueue<Long>(50)
+        private var capsOn: Boolean? = null
+        @Volatile private var reader = if (controller.sendsBack(kind)) listen() else null
 
         val name: String get() = kind.name
         val isClosed: Boolean get() = !writer.isAlive && reader?.isAlive != true
@@ -289,6 +322,18 @@ class RootHelper(
         /** Reports that the kernel has taken so far. */
         @Volatile var delivered = 0
             private set
+
+        private fun listen() = thread(name = "read-$kind", isDaemon = true) { readLoop() }
+
+        /** Usually nobody has to read the lights, so that starts with the first call. */
+        fun lights(): ArrayBlockingQueue<Long> {
+            if (reader == null) {
+                reader = listen()
+                // The first press must not come before the reader waits.
+                Thread.sleep(100)
+            }
+            return capsChanges
+        }
 
         fun send(data: ByteArray) {
             // Keys pressed while no computer listens must not arrive later in some other window.
@@ -380,7 +425,11 @@ class RootHelper(
                             (buffer as Buffer).clear()
                             val n = channel.read(buffer)
                             if (n < 0) break
-                            // Keyboard lights are only read so that they don't pile up in the kernel.
+                            if (n > 0 && kind == DeviceKind.KEYBOARD) {
+                                val on = buffer.get(0).toInt() and CAPS_LIGHT != 0
+                                if (on != capsOn) capsChanges.offer(System.nanoTime())
+                                capsOn = on
+                            }
                             if (n > 0 && kind == DeviceKind.SERIAL) {
                                 event(Wire.EVENT_DATA, Wire.encodeData(kind, buffer.array().copyOf(n)))
                             }
@@ -403,6 +452,10 @@ class RootHelper(
         const val READY = "configured"
         private const val USB_STATE = "sys.usb.state"
         private const val CHECK_SECONDS = 12
+        private const val MEASURE_SECONDS = 10
+
+        /** The bit of the Caps Lock light in what a computer sends to a keyboard. */
+        private const val CAPS_LIGHT = 2
         private val FACTS = listOf(
             "ro.board.platform", "sys.usb.controller", "sys.usb.config", USB_STATE, "persist.sys.usb.config",
             "init.svc.vendor.usb-gadget-hal", "ro.usb.uvc.enabled",

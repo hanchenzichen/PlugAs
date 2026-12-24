@@ -69,6 +69,15 @@ data class CheckReport(val kind: DeviceKind, val lines: List<CheckLine>) {
         lines.joinToString("") { "\n  ${it.step} ${it.result} ${it.millis} ms ${it.detail}".trimEnd() }
 }
 
+/**
+ * How long a key takes to the computer and back, in millionths of a second. A computer answers Caps
+ * Lock by switching the light on the keyboard, so the way there alone is shorter than this.
+ */
+data class Delay(val micros: List<Int>) {
+    /** The time that [percent] of the presses stayed within, or null without any answer. */
+    fun within(percent: Int): Int? = micros.sorted().let { it.getOrNull((it.size * percent + 99) / 100 - 1) }
+}
+
 /** Raised for anything the user should read about. [code] picks the wording, [detail] is technical. */
 class PlugException(val code: PlugError, val detail: String, cause: Throwable? = null) :
     Exception("$code: $detail", cause)
@@ -108,6 +117,7 @@ object Wire {
     const val FORGET = 8
     const val KEEP = 9
     const val CHECK = 10
+    const val MEASURE = 11
 
     // Replies
     const val OK = 100
@@ -222,6 +232,10 @@ object Wire {
             list { CheckLine(CheckStep.valueOf(readUTF()), CheckResult.valueOf(readUTF()), readUTF(), readLong()) },
         )
     }
+
+    fun encode(d: Delay): ByteArray = body { list(d.micros) { writeInt(it) } }
+
+    fun decodeDelay(body: ByteArray): Delay = Delay(reader(body).run { list { readInt() } })
 
     fun encodeImages(images: List<ImageFile>): ByteArray = body {
         list(images) { writeUTF(it.path); writeLong(it.size) }

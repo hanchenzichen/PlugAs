@@ -21,8 +21,8 @@ import app.plugas.core.DeviceKind
 import app.plugas.core.Key
 import app.plugas.core.KeyStroke
 import app.plugas.core.KeyboardReport
+import app.plugas.core.Layouts
 import app.plugas.core.Mod
-import app.plugas.core.UsLayout
 import java.io.File
 
 /** The controls for one plugged device. */
@@ -48,6 +48,7 @@ abstract class Panel(val host: MainActivity) {
 }
 
 class KeyboardPanel(host: MainActivity) : Panel(host) {
+    private val layout = Layouts.US.layout
     private var held = 0
     private var before = ""
     private var ignore = false
@@ -177,7 +178,7 @@ class KeyboardPanel(host: MainActivity) : Panel(host) {
 
     private fun typed(now: String) {
         if (ignore) return
-        val edit = UsLayout.edit(before, now)
+        val edit = layout.edit(before, now)
         before = now
         play(edit.strokes)
         note(edit.skipped)
@@ -193,7 +194,7 @@ class KeyboardPanel(host: MainActivity) : Panel(host) {
     }
 
     private fun sendLong() {
-        val text = UsLayout.type(long.text.toString())
+        val text = layout.type(long.text.toString())
         if (text.strokes.size > LIMIT) {
             note("", "一次最多打 $LIMIT 个字符，请分几次发。")
             return

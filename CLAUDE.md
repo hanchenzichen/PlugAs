@@ -4,6 +4,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a rooted p
 
 ## Layout
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
+- `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app uses the US layout only so far.
 - `core/scan/`: reads QR and bar codes from a grey picture. Not in the app yet, and `tools/offline.pro` keeps it out of the APK until something uses it.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown (Simplified Chinese).
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
@@ -26,7 +27,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 
 ## Proven, documented only, needs a phone
 - Proven in the lab (kernels 5.15, 6.8 and 7.0): detection, switching and going back, the 30-second trial, the self-check, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
-- Proven in the lab but without a screen in the app: touch screen. `DeviceKind.pluggable` lists what the helper can plug in, `Stage.BUILT_IN` what the app offers.
+- Proven in the lab but without a screen in the app: touch screen, delay measurement, 24 of the 31 keyboard layouts (typed on a Linux console; needs `apt install kbd console-data`). `DeviceKind.pluggable` lists what the helper can plug in, `Stage.BUILT_IN` what the app offers.
 - Proven with drawn pictures only: `core/scan`. Run `lab/scan-pictures.py` and `lab/scan.sh` after changing it; a misread counts as a failure, a miss does not.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, webcam and tethering screens.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.

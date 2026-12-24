@@ -86,6 +86,9 @@ class HelperClient(private val process: Process, private val listener: Listener)
 
     fun check(kind: DeviceKind): CheckReport = Wire.decodeCheck(call(Wire.CHECK, Wire.text(kind.name), 120))
 
+    /** Presses Caps Lock an even number of times, so it ends as it was. Needs a plugged-in keyboard. */
+    fun measure(presses: Int): Delay = Wire.decodeDelay(call(Wire.MEASURE, Wire.body { writeInt(presses) }, 60))
+
     fun recover() {
         call(Wire.RECOVER, ByteArray(0), 60)
     }

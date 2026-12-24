@@ -115,11 +115,54 @@ object LabTest : HelperClient.Listener {
             val ev = Events(input(name)); Thread.sleep(300)
             val text = "Hi, usb_7?\n"
             // Paced, because the emulated computer's own event buffer overflows on a slow test machine.
-            KeyboardReport.sequence(UsLayout.type(text).strokes).forEach { c.send(DeviceKind.KEYBOARD, it); Thread.sleep(25) }
+            KeyboardReport.sequence(Layouts.US.layout.type(text).strokes).forEach { c.send(DeviceKind.KEYBOARD, it); Thread.sleep(25) }
             val rows = mapOf(35 to "hH", 23 to "iI", 51 to ",<", 57 to "  ", 22 to "uU", 31 to "sS", 48 to "bB", 12 to "-_", 8 to "7&", 53 to "/?", 28 to "\n\n")
             var shift = false; val got = StringBuilder()
             while (got.length < text.length) { val (_, code, v) = ev.next(1); if (code == 42) shift = v == 1 else if (v == 1) got.append(rows.getValue(code)[if (shift) 1 else 0]) }
             expect(got.toString() == text) { got }; ev.close()
+        }
+        // The console of Linux has layouts of its own, made by other people than those of the desktop.
+        if (File("/usr/bin/loadkeys").exists() && File("/usr/share/keymaps/i386").exists()) check("text in other countries' layouts comes out right on a Linux console") {
+            val maps = mapOf(Layouts.US to "us", Layouts.UK to "uk", Layouts.GERMAN to "de-latin1", Layouts.SWISS_GERMAN to "sg-latin1",
+                Layouts.FRENCH to "fr-latin9", Layouts.SWISS_FRENCH to "fr_CH-latin1", Layouts.BELGIAN to "be-latin1", Layouts.CANADIAN_FRENCH to "cf",
+                Layouts.SPANISH to "es", Layouts.LATIN_AMERICAN to "la-latin1", Layouts.PORTUGUESE to "pt-latin1", Layouts.BRAZILIAN to "br-abnt2",
+                Layouts.ITALIAN to "it", Layouts.DANISH to "dk-latin1", Layouts.NORWEGIAN to "no-latin1", Layouts.SWEDISH to "se-latin1",
+                Layouts.FINNISH to "fi-latin1", Layouts.ICELANDIC to "is-latin1", Layouts.POLISH to "pl", Layouts.HUNGARIAN to "hu",
+                Layouts.CROATIAN to "croat", Layouts.ESTONIAN to "et", Layouts.TURKISH to "trqu", Layouts.JAPANESE to "jp106")
+            sh("kbd_mode", "-u", "-f", "-C", "/dev/tty1"); sh("stty", "-F", "/dev/tty1", "raw", "-echo")
+            val typed = LinkedBlockingQueue<Int>(); val tty = FileInputStream("/dev/tty1")
+            thread(isDaemon = true) { try { while (true) typed.add(tty.read()) } catch (_: IOException) {} }
+            fun line(): String { val b = ByteArrayOutputStream(); while (true) { val v = typed.poll(5, TimeUnit.SECONDS) ?: break; if (v == 13 || v == 10) break; b.write(v) }; return b.toString("UTF-8") }
+            // The console's tables are older. These signs sit elsewhere there, or its accents don't wait for a letter;
+            // Windows and the Linux desktop agree with ours.
+            val older = mapOf(Layouts.BELGIAN to "`", Layouts.LATIN_AMERICAN to "^`", Layouts.ITALIAN to "{}", Layouts.NORWEGIAN to "$^~`",
+                Layouts.SWEDISH to "^~", Layouts.FINNISH to "$", Layouts.TURKISH to "|")
+            for ((layout, map) in maps) {
+                sh("loadkeys", "-q", "-C", "/dev/tty1", "-u", map); typed.clear()
+                val all = layout.layout.characters().filter { it > ' ' }; val wrong = ArrayList<String>()
+                for (ch in all) {
+                    KeyboardReport.sequence(layout.layout.type("$ch\n").strokes).forEach { c.send(DeviceKind.KEYBOARD, it) }
+                    val got = line(); if (got != ch.toString()) wrong.add("$ch→$got")
+                }
+                println("    $layout: ${all.size - wrong.size} of ${all.size} right  ${wrong.joinToString(" ")}")
+                val surprise = wrong.filter { it[0] < '\u007F' && it[0] !in older[layout].orEmpty() }
+                expect(surprise.isEmpty()) { "$layout: $surprise" }
+            }
+            sh("loadkeys", "-q", "-C", "/dev/tty1", "-u", "us")
+        }
+        check("the delay of a key press is measured there and back") {
+            val lamp = File("/sys/class/leds").listFiles()!!.first { "capslock" in it.name && "PlugAs" in rd("$it/device/name") }
+            expect(rd("$lamp/brightness") == "0") { "caps lock was on" }
+            fun caps() { c.send(DeviceKind.KEYBOARD, KeyboardReport.press(0, Key.CAPS_LOCK)); c.send(DeviceKind.KEYBOARD, KeyboardReport.RELEASE); Thread.sleep(300) }
+            // On before anyone reads the lights, which must neither confuse the count nor get lost.
+            caps(); val d = c.measure(60); expect(rd("$lamp/brightness") == "1") { "caps lock changed" }; caps()
+            println("    ${d.micros.size} presses, half within ${d.within(50)} µs, 95 % within ${d.within(95)} µs")
+            expect(d.micros.size == 60 && d.micros.all { it > 0 }) { d }
+            // An odd number is evened out, and typing still works afterwards.
+            expect(c.measure(3).micros.size == 3) { "odd" }; Thread.sleep(300)
+            expect(rd("$lamp/brightness") == "0") { "caps lock left on" }
+            val ev = Events(input(name)); Thread.sleep(200); c.send(DeviceKind.KEYBOARD, KeyboardReport.press(0, Key.letter('a')))
+            expect(ev.next(1).second == 30) { "typing" }; c.send(DeviceKind.KEYBOARD, KeyboardReport.RELEASE); ev.close()
         }
         check("mouse moves and media keys arrive") {
             val ev = Events(input("$name Mouse")); Thread.sleep(300)

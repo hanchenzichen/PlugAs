@@ -94,4 +94,4 @@ Before changing code, read the rules in [CLAUDE.md](CLAUDE.md). All three kinds 
 
 GPL-3.0, see [LICENSE](LICENSE).
 
-The approach was learned from tejado's [USB Gadget Tool](https://github.com/tejado/android-usb-gadget) (GPL-3.0): separate gadgets through ConfigFS, reading node numbers from the kernel, and routing keyboard lights over the control pipe. The code of PlugAs is newly written. Icons come from Google's [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0).
+The approach was learned from tejado's [USB Gadget Tool](https://github.com/tejado/android-usb-gadget) (GPL-3.0): separate gadgets through ConfigFS, reading node numbers from the kernel, and routing keyboard lights over the control pipe. The code of PlugAs is newly written. Keyboard layouts are taken from [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) ([license](docs/licenses/xkeyboard-config.txt)) and checked against the Windows tables listed on [kbdlayout.info](https://kbdlayout.info/). Icons come from Google's [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0).

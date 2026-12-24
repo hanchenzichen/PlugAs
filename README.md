@@ -94,4 +94,4 @@ App 右上角的“诊断”能生成一份报告，里面没有序列号、账�
 
 GPL-3.0，见 [LICENSE](LICENSE)。
 
-做法学自 tejado 的 [USB Gadget Tool](https://github.com/tejado/android-usb-gadget)（GPL-3.0）：用 ConfigFS 新建独立的设备、从内核读取节点编号、让键盘灯走控制通道。PlugAs 的代码是全新写的。图标来自 Google [Material Symbols](https://github.com/google/material-design-icons)（Apache 2.0）。
+做法学自 tejado 的 [USB Gadget Tool](https://github.com/tejado/android-usb-gadget)（GPL-3.0）：用 ConfigFS 新建独立的设备、从内核读取节点编号、让键盘灯走控制通道。PlugAs 的代码是全新写的。键盘布局取自 [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config)（[许可证](docs/licenses/xkeyboard-config.txt)），并和 [kbdlayout.info](https://kbdlayout.info/) 上列出的 Windows 键位核对过。图标来自 Google [Material Symbols](https://github.com/google/material-design-icons)（Apache 2.0）。

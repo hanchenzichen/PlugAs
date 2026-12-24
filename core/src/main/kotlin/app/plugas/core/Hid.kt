@@ -101,6 +101,9 @@ object Mod {
     const val SHIFT = 0x02
     const val ALT = 0x04
     const val GUI = 0x08
+
+    /** The right Alt key, which types the third character on a key in many countries. */
+    const val ALT_GR = 0x40
 }
 
 /** Keyboard usages for the keys the app offers. */
@@ -110,6 +113,7 @@ object Key {
     const val BACKSPACE = 0x2A
     const val TAB = 0x2B
     const val SPACE = 0x2C
+    const val CAPS_LOCK = 0x39
     const val F1 = 0x3A
     const val PRINT_SCREEN = 0x46
     const val INSERT = 0x49
@@ -126,58 +130,6 @@ object Key {
     fun letter(c: Char): Int {
         require(c in 'a'..'z')
         return 0x04 + (c - 'a')
-    }
-}
-
-data class KeyStroke(val usage: Int, val modifiers: Int = 0)
-
-/** Result of turning text into keys. [skipped] holds what a USB keyboard can't type directly. */
-data class TypedText(val strokes: List<KeyStroke>, val skipped: String)
-
-/** A USB keyboard sends key positions, not characters, so this assumes a US layout on the computer. */
-object UsLayout {
-    private const val PLAIN = "1234567890\n\u001B\b\t -=[]\\"
-    private const val SHIFTED = "!@#$%^&*()"
-    private val punctuation = mapOf(
-        ';' to 0x33, '\'' to 0x34, '`' to 0x35, ',' to 0x36, '.' to 0x37, '/' to 0x38,
-    )
-    private val shiftedPunctuation = mapOf(
-        '_' to 0x2D, '+' to 0x2E, '{' to 0x2F, '}' to 0x30, '|' to 0x31,
-        ':' to 0x33, '"' to 0x34, '~' to 0x35, '<' to 0x36, '>' to 0x37, '?' to 0x38,
-    )
-
-    fun strokeFor(c: Char): KeyStroke? {
-        if (c in 'a'..'z') return KeyStroke(0x04 + (c - 'a'))
-        if (c in 'A'..'Z') return KeyStroke(0x04 + (c - 'A'), Mod.SHIFT)
-        val plain = PLAIN.indexOf(c)
-        if (plain >= 0) return KeyStroke(0x1E + plain)
-        val shifted = SHIFTED.indexOf(c)
-        if (shifted >= 0) return KeyStroke(0x1E + shifted, Mod.SHIFT)
-        punctuation[c]?.let { return KeyStroke(it) }
-        shiftedPunctuation[c]?.let { return KeyStroke(it, Mod.SHIFT) }
-        return null
-    }
-
-    fun type(text: String): TypedText {
-        val strokes = ArrayList<KeyStroke>(text.length)
-        val skipped = StringBuilder()
-        for (c in text.replace("\r\n", "\n").replace('\r', '\n')) {
-            val stroke = strokeFor(c)
-            if (stroke != null) strokes.add(stroke) else skipped.append(c)
-        }
-        return TypedText(strokes, skipped.toString())
-    }
-
-    /** Keys that turn what the computer already has ([old]) into [new]: backspaces, then new text. */
-    fun edit(old: String, new: String): TypedText {
-        // Only characters that really reached the computer may be deleted there.
-        val typedOld = old.filter { strokeFor(it) != null }
-        val typedNew = new.filter { strokeFor(it) != null }
-        val common = typedOld.commonPrefixWith(typedNew).length
-        val strokes = ArrayList<KeyStroke>()
-        for (i in common until typedOld.length) strokes.add(KeyStroke(Key.BACKSPACE))
-        strokes.addAll(type(typedNew.substring(common)).strokes)
-        return TypedText(strokes, new.filter { strokeFor(it) == null })
     }
 }
 

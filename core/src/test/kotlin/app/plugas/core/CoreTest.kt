@@ -12,6 +12,8 @@ import java.io.IOException
 import java.nio.file.Files
 
 class CoreTest {
+    private val us = Layouts.US.layout
+
     private fun scan(vararg p: Pair<String, ProbeResult>, hidInUse: Int = 0) = ScanReport(
         "5.15", "enforcing", true, listOf(ControllerInfo("a600000.dwc3", "configured", "super-speed")),
         listOf(GadgetInfo("g1", "a600000.dwc3", listOf("ffs.adb"), listOf("ffs.adb"))), mapOf(*p), mapOf("x" to "why"), hidInUse, "KEYBOARD",
@@ -19,25 +21,85 @@ class CoreTest {
 
     @Test fun everyPrintableAsciiCharacterCanBeTyped() {
         val all = (' '..'~').joinToString("") + "\n\t"
-        val typed = UsLayout.type(all)
+        val typed = us.type(all)
         assertEquals("", typed.skipped)
         assertEquals(all.length, typed.strokes.toSet().size)
     }
 
     @Test fun knownKeysMatchTheUsageTables() {
-        assertEquals(KeyStroke(0x04), UsLayout.strokeFor('a'))
-        assertEquals(KeyStroke(0x1D, Mod.SHIFT), UsLayout.strokeFor('Z'))
-        assertEquals(KeyStroke(0x27), UsLayout.strokeFor('0'))
-        assertEquals(KeyStroke(0x1F, Mod.SHIFT), UsLayout.strokeFor('@'))
-        assertEquals(KeyStroke(0x31), UsLayout.strokeFor('\\'))
-        assertEquals(KeyStroke(0x38, Mod.SHIFT), UsLayout.strokeFor('?'))
+        assertEquals(listOf(KeyStroke(0x04)), us.strokesFor('a'))
+        assertEquals(listOf(KeyStroke(0x1D, Mod.SHIFT)), us.strokesFor('Z'))
+        assertEquals(listOf(KeyStroke(0x27)), us.strokesFor('0'))
+        assertEquals(listOf(KeyStroke(0x1F, Mod.SHIFT)), us.strokesFor('@'))
+        assertEquals(listOf(KeyStroke(0x31)), us.strokesFor('\\'))
+        assertEquals(listOf(KeyStroke(0x38, Mod.SHIFT)), us.strokesFor('?'))
+    }
+
+    @Test fun everyLayoutIsCompleteAndTypesItsOwnAlphabet() {
+        assertEquals(50, Layout.KEYS.toSet().size)
+        val own = mapOf(
+            Layouts.GERMAN to "äöüßÄÖÜ§°€", Layouts.FRENCH to "éèàùçâêîôûëïü€", Layouts.SPANISH to "ñÑáéíóúü¿¡", Layouts.PORTUGUESE to "ãõçáéíóúâêô",
+            Layouts.BRAZILIAN to "ãõçáéíóúâêô", Layouts.DANISH to "æøåÆØÅ", Layouts.SWEDISH to "åäöÅÄÖ", Layouts.ICELANDIC to "áðéíóúýþæö",
+            Layouts.POLISH to "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", Layouts.CZECH to "ěščřžýáíéúůďťňó", Layouts.SLOVAK to "ľščťžýáíéúäňôĺŕó", Layouts.HUNGARIAN to "áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
+            Layouts.ROMANIAN to "ăâîșțĂÂÎȘȚ", Layouts.CROATIAN to "čćžšđČĆŽŠĐ", Layouts.TURKISH to "ığüşöçİĞÜŞÖÇ", Layouts.ESTONIAN to "õäöüšž",
+            Layouts.RUSSIAN to "абвгдеёжзийклмнопрстуфхцчшщъыьэюя№", Layouts.UKRAINIAN to "абвгдеєжзиіїйклмнопрстуфхцчшщьюя", Layouts.GREEK to "αβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώ",
+        )
+        val gaps = ArrayList<String>()
+        for (l in Layouts.values()) {
+            val digits = l.layout.type("0123456789 .,").skipped
+            assertEquals(l.name, "", digits)
+            assertEquals(l.name, "", l.layout.type(own[l].orEmpty()).skipped)
+            // Those three have no Latin letters at all.
+            if (l == Layouts.RUSSIAN || l == Layouts.UKRAINIAN || l == Layouts.GREEK) continue
+            for (target in Target.values()) {
+                val missing = l.layout.type(('!'..'~').joinToString(""), target).skipped
+                if (missing.isNotEmpty()) gaps.add("${l.name} $target $missing")
+            }
+        }
+        // Known gaps: these signs sit on different keys, or wait for a letter on one of the two only.
+        assertEquals(
+            """
+            FRENCH ANY `~
+            SPANISH ANY ~
+            ITALIAN ANY `~
+            ITALIAN WINDOWS `~
+            ICELANDIC ANY `
+            POLISH ANY ~
+            CZECH ANY ^`~
+            SLOVAK ANY '^`~
+            HUNGARIAN ANY ^
+            CROATIAN ANY ^
+            ESTONIAN ANY ^
+            TURKISH ANY ^`~
+            """.trimIndent(),
+            gaps.joinToString("\n"),
+        )
+    }
+
+    @Test fun foreignKeysAreWhereTheyShouldBe() {
+        val german = Layouts.GERMAN.layout
+        assertEquals(listOf(KeyStroke(0x14, Mod.ALT_GR)), german.strokesFor('@'))
+        assertEquals(listOf(KeyStroke(0x1C)), german.strokesFor('z'))
+        assertEquals(listOf(KeyStroke(0x35), KeyStroke(Key.SPACE)), german.strokesFor('^'))
+        assertEquals(listOf(KeyStroke(0x2E), KeyStroke(0x08)), german.strokesFor('é'))
+        // Written as e and an accent, which is the same character.
+        assertEquals(german.type("é"), german.type("e\u0301"))
+        // One character for the user is one to delete on the computer, however many keys it took.
+        assertEquals(1, german.edit("é", "").strokes.size)
+        val french = Layouts.FRENCH.layout
+        assertEquals(listOf(KeyStroke(0x14)), french.strokesFor('a'))
+        assertEquals(listOf(KeyStroke(0x1E, Mod.SHIFT)), french.strokesFor('1'))
+        // The one key that types ~ on Linux waits for a letter on Windows.
+        assertEquals("~", french.type("~").skipped)
+        assertEquals(1, french.strokesFor('~', Target.LINUX)?.size)
+        assertEquals(2, french.strokesFor('~', Target.WINDOWS)?.size)
     }
 
     @Test fun chineseIsReportedAsSkippedAndNeverDeletedOnTheComputer() {
-        assertEquals("你好", UsLayout.type("a你好b").skipped)
+        assertEquals("你好", us.type("a你好b").skipped)
         // Removing characters that never arrived must not eat the text before them.
-        assertEquals(emptyList<KeyStroke>(), UsLayout.edit("a你", "a").strokes)
-        assertEquals(listOf(KeyStroke(Key.BACKSPACE), KeyStroke(0x06)), UsLayout.edit("ab", "ac").strokes)
+        assertEquals(emptyList<KeyStroke>(), us.edit("a你", "a").strokes)
+        assertEquals(listOf(KeyStroke(Key.BACKSPACE), KeyStroke(0x06)), us.edit("ab", "ac").strokes)
     }
 
     @Test fun longMouseMovesArriveInFull() {
@@ -101,6 +163,15 @@ class CoreTest {
         val nasty = "/data/it's; \$(reboot) `id` \"x\"\\"
         val said = RootHelper.run(listOf("sh", "-c", "printf %s " + HelperMain.quote(nasty)))
         assertEquals(nasty, said)
+    }
+
+    @Test fun delaysAreCountedFromTheSmallest() {
+        val d = Delay((1..100).shuffled())
+        assertEquals(95, d.within(95))
+        assertEquals(50, d.within(50))
+        assertEquals(7, Delay(listOf(7)).within(95))
+        assertEquals(null, Delay(emptyList()).within(95))
+        assertEquals(d, Wire.decodeDelay(Wire.encode(d)))
     }
 
     @Test fun fingersKeepTheirNumbersAndLeaveOnce() {
