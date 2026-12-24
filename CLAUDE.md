@@ -5,6 +5,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a rooted p
 ## Layout
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown (Simplified Chinese).
+- `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
 
 ## How it works
@@ -19,14 +20,15 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 5. Only regular `.img` and `.iso` files in shared storage may become a disk.
 6. Dropped input must end with a "nothing pressed" report.
 7. Write nothing that survives a restart, except the journal in the app's own folder.
-8. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
+8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
+9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
 
 ## Proven, documented only, needs a phone
-- Proven in the lab (kernel 6.8): detection, switching and going back, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
+- Proven in the lab (kernels 5.15, 6.8 and 7.0): detection, switching and going back, the 30-second trial, the self-check, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, webcam and tethering screens.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` (on an old and a new kernel), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

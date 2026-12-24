@@ -19,6 +19,12 @@ object Images {
     const val RESERVE = 1L shl 30
 
     /**
+     * What the kernel's virtual CD can hold: from 300 blocks to just under 256 "minutes" of 75
+     * blocks a second. It cuts a longer file off without a word, and an installer then fails halfway.
+     */
+    val CD_SIZES = 300L * 2048..(256L * 60 * 75 - 1) * 2048
+
+    /**
      * Only an ordinary image file in shared storage may be handed to a computer. This is what keeps
      * a wrong path from exposing the phone's own partitions under /dev/block.
      */

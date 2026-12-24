@@ -9,9 +9,11 @@ import android.os.Build
 import android.view.View
 import android.widget.ScrollView
 import app.plugas.Engine
+import app.plugas.Phase
 import app.plugas.R
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
+import app.plugas.core.Redact
 
 /** A report the user can read in full before sharing it, plus the way out when USB misbehaves. */
 class DiagnosticsScreen(host: MainActivity) : Screen(host) {
@@ -19,6 +21,8 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
         typeface = Typeface.MONOSPACE
         setTextIsSelectable(true)
     }
+
+    private val checkButton = kit.button(Texts.CHECK_BUTTON) { host.check() }
 
     override val view: View = with(kit) {
         ScrollView(host).apply {
@@ -34,6 +38,12 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
                     button("恢复手机原来的 USB", Kit.Look.MAIN, R.drawable.ic_settings_backup_restore) {
                         Engine.recover { ok -> if (ok) host.message(Texts.APP, "已经恢复成手机原来的 USB。") }
                     },
+                    gap = 10,
+                ),
+                card(
+                    text(Texts.CHECK_TITLE, 18f, bold = true),
+                    text(Texts.CHECK_BODY, 14f, color.faint),
+                    checkButton,
                     gap = 10,
                 ),
                 card(
@@ -60,19 +70,22 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
 
     override fun refresh() {
         body.text = report()
+        checkButton.alpha = if (Engine.isBusy || Engine.phase == Phase.PLUGGED) 0.4f else 1f
     }
 
     private fun version(): String = host.packageManager.getPackageInfo(host.packageName, 0).versionName.orEmpty()
 
     private fun report(): String = buildString {
         appendLine("PlugAs ${version()}")
-        appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.VERSION.CODENAME}, patch ${Build.VERSION.SECURITY_PATCH})")
         appendLine("root: ${Engine.root} ${Engine.rootDetail}".trim())
+        if (host.store.lastCheck.isNotEmpty()) appendLine(Redact.report(host.store.lastCheck))
         val r = Engine.report
         if (r == null) {
             appendLine("scan: none")
         } else {
             appendLine("kernel ${r.kernel}, SELinux ${r.selinux}, ConfigFS ${r.configFs}, HID ${r.hidInUse}/${Compatibility.HID_SLOTS}")
+            for ((k, v) in r.facts) appendLine("$k: $v")
             for (c in r.controllers) appendLine("controller ${c.name}: ${c.state}, ${c.maxSpeed}")
             for (g in r.gadgets) {
                 appendLine("gadget ${g.name} on ${g.controller.ifEmpty { "-" }}")
@@ -85,7 +98,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
         }
         appendLine("feedback " + DeviceKind.builtIn.joinToString(" ") { "$it=${host.store.feedback(it).ifEmpty { "?" }}" })
         appendLine("--- log")
-        append(redact(Engine.log))
+        append(Redact.report(Engine.log))
     }
 
     private fun share() {
@@ -97,12 +110,5 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
         checkNotNull(host.getSystemService(ClipboardManager::class.java))
             .setPrimaryClip(ClipData.newPlainText("PlugAs", body.text.toString()))
         if (Build.VERSION.SDK_INT < 33) host.message(Texts.APP, "已经复制。")
-    }
-
-    companion object {
-        /** File names can be private, and error messages from the kernel may quote them. */
-        fun redact(log: String): String = log
-            .replace(Regex("(/data/media/\\d+|/sdcard|/storage)/[^\\n]*?\\.(img|iso)", RegexOption.IGNORE_CASE), "<image>")
-            .replace(Regex("(/data/media/\\d+|/sdcard|/storage)/[^\\n]*"), "<file>")
     }
 }

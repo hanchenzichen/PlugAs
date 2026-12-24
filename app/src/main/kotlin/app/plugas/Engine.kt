@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
+import app.plugas.core.CheckReport
 import app.plugas.core.DeviceKind
 import app.plugas.core.HelperClient
 import app.plugas.core.HelperMain
@@ -28,7 +30,7 @@ class PlugApp : Application() {
 
 enum class Root { UNKNOWN, ASKING, GRANTED, REFUSED }
 
-enum class Phase { IDLE, SCANNING, PLUGGING, PLUGGED, UNPLUGGING }
+enum class Phase { IDLE, SCANNING, CHECKING, PLUGGING, PLUGGED, UNPLUGGING }
 
 /**
  * The app's single source of truth. The screens only read it and call it from the main thread; all
@@ -62,6 +64,14 @@ object Engine : HelperClient.Listener {
     var justUsed: Set<DeviceKind> = emptySet()
     var stalled = false
         private set
+
+    /** When the trial ends, in [SystemClock.elapsedRealtime]; 0 if the device stays. */
+    var trialEnd = 0L
+        private set
+
+    /** Set when time ran out, so that the app can say why the device is gone. */
+    var trialOver = false
+    var checked: CheckReport? = null
 
     val serialText = StringBuilder()
     private var serialDecoder = Utf8Stream()
@@ -115,6 +125,7 @@ object Engine : HelperClient.Listener {
             if (ok != null) {
                 current = request
                 phase = Phase.PLUGGED
+                trialEnd = if (request.trialSeconds > 0) SystemClock.elapsedRealtime() + request.trialSeconds * 1000L else 0
                 startService()
             } else {
                 phase = Phase.IDLE
@@ -128,6 +139,22 @@ object Engine : HelperClient.Listener {
         run({ client?.unplug() }) { ok ->
             // Without a helper there is nothing left to unplug: it gave USB back when it ended.
             if (ok != null || client == null) finished() else phase = Phase.PLUGGED
+        }
+    }
+
+    /** The user says that the device works, so it stays. */
+    fun keep() {
+        if (trialEnd == 0L) return
+        run({ client?.keep() }) { ok -> if (ok != null) trialEnd = 0 }
+    }
+
+    /** Tries plugging in and going back once, by itself. The result is in [checked]. */
+    fun check(kind: DeviceKind) {
+        if (isBusy || phase == Phase.PLUGGED) return
+        phase = Phase.CHECKING
+        run({ connected().check(kind) }) { result ->
+            checked = result
+            phase = Phase.IDLE
         }
     }
 
@@ -153,6 +180,7 @@ object Engine : HelperClient.Listener {
 
     private fun finished() {
         justUsed = current?.kinds.orEmpty()
+        trialEnd = 0
         current = null
         phase = Phase.IDLE
         usbState = ""
@@ -251,6 +279,22 @@ object Engine : HelperClient.Listener {
     override fun onStalled(kind: DeviceKind) {
         main.post {
             stalled = true
+            changed()
+        }
+    }
+
+    override fun onTrialOver(error: PlugException?) {
+        main.post {
+            if (phase == Phase.PLUGGED) {
+                trialEnd = 0
+                if (error == null) {
+                    trialOver = true
+                    finished()
+                } else {
+                    // Still plugged in. The button to go back stays on screen for another try.
+                    this.error = error
+                }
+            }
             changed()
         }
     }

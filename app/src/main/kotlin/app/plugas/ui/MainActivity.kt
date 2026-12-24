@@ -16,13 +16,20 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
+import android.window.OnBackInvokedDispatcher
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.Root
+import app.plugas.core.CheckReport
+import app.plugas.core.CheckResult
+import app.plugas.core.CheckStep
+import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugRequest
+import app.plugas.core.ScanReport
+import app.plugas.core.Support
 
 /** One screen of the app. [refresh] is called whenever something in [Engine] changed. */
 abstract class Screen(val host: MainActivity) {
@@ -49,6 +56,7 @@ class MainActivity : Activity() {
         frame = FrameLayout(this).apply { setBackgroundColor(kit.color.background) }
         setContentView(frame)
         drawBehindBars()
+        if (Build.VERSION.SDK_INT >= 33) listenForBack()
         show(if (Engine.phase == Phase.PLUGGED) ControlScreen(this) else HomeScreen(this))
         // Later starts go straight on: root was granted before, so no question comes up.
         if (store.wasGranted && Engine.report == null) Engine.scan()
@@ -92,8 +100,15 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** From Android 16 on, apps built for it are no longer told about the back key in the old way. */
+    @SinceApi(33)
+    private fun listenForBack() =
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
+
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
         when (screen) {
             is HomeScreen -> if ((screen as HomeScreen).leaveCombo()) return else moveTaskToBack(true)
             // Going back must not pull the plug by accident; the app just steps aside.
@@ -123,13 +138,46 @@ class MainActivity : Activity() {
         if (dialog?.isShowing == true) return
         val error = Engine.error
         val used = Engine.justUsed
+        val checked = Engine.checked
         if (error != null) {
             Engine.clearError()
             message(Texts.APP, Texts.error(error.code) + "\n\n" + error.detail.take(300))
+        } else if (checked != null) {
+            Engine.checked = null
+            store.lastCheck = checked.text()
+            screen?.refresh()
+            message(Texts.CHECK_TITLE, describe(checked))
         } else if (used.isNotEmpty() && Engine.phase == Phase.IDLE) {
             Engine.justUsed = emptySet()
             askFeedback(used)
         }
+    }
+
+    private fun describe(r: CheckReport): String {
+        val sum = when {
+            !r.passed -> Texts.CHECK_BAD
+            r.lines.any { it.step == CheckStep.COMPUTER && it.result == CheckResult.SKIPPED } -> Texts.CHECK_NO_COMPUTER
+            else -> Texts.CHECK_GOOD
+        }
+        return sum + "\n\n" + r.lines.joinToString("\n") {
+            val mark = when (it.result) {
+                CheckResult.PASSED -> "✓"
+                CheckResult.FAILED -> "✗"
+                CheckResult.SKIPPED -> "–"
+            }
+            mark + " " + Texts.step(it.step)
+        }
+    }
+
+    fun check() {
+        val kind = Engine.report?.let { checkable(it) }
+        if (kind == null) message(Texts.CHECK_TITLE, Texts.CHECK_NONE) else Engine.check(kind)
+    }
+
+    /** From now on these devices start without a trial. */
+    fun keep() {
+        Engine.current?.kinds?.forEach { store.setTried(it) }
+        Engine.keep()
     }
 
     /** The one place that starts plugging in, so that the warning can't be skipped by accident. */
@@ -160,13 +208,17 @@ class MainActivity : Activity() {
             store.askedNotify = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        Engine.plug(request)
+        // Pulling a drive while the computer writes to it would do harm, so that one gets no trial.
+        val trial = request.image?.writable != true && request.kinds.any { !store.tried(it) }
+        Engine.plug(if (trial) request.copy(trialSeconds = TRIAL_SECONDS) else request)
     }
 
     private fun askFeedback(kinds: Set<DeviceKind>) {
         val names = kinds.sorted().joinToString("、") { Texts.name(it) }
+        val why = if (Engine.trialOver) Texts.TRIAL_OVER + "\n\n" else ""
+        Engine.trialOver = false
         open(
-            AlertDialog.Builder(this).setTitle(Texts.FEEDBACK_TITLE).setMessage("$names\n\n${Texts.FEEDBACK_BODY}")
+            AlertDialog.Builder(this).setTitle(Texts.FEEDBACK_TITLE).setMessage("$why$names\n\n${Texts.FEEDBACK_BODY}")
                 .setPositiveButton(Texts.FEEDBACK_GOOD) { _, _ -> mark(kinds, Store.GOOD) }
                 .setNegativeButton(Texts.FEEDBACK_BAD) { _, _ -> mark(kinds, Store.BAD) }
                 .setNeutralButton(Texts.FEEDBACK_SKIP, null)
@@ -175,6 +227,7 @@ class MainActivity : Activity() {
 
     private fun mark(kinds: Set<DeviceKind>, value: String) {
         for (k in kinds) store.setFeedback(k, value)
+        if (value == Store.GOOD) for (k in kinds) store.setTried(k)
         screen?.refresh()
     }
 
@@ -225,6 +278,11 @@ class MainActivity : Activity() {
 
     companion object {
         const val ACTION_UNPLUG = "app.plugas.UNPLUG"
+        const val TRIAL_SECONDS = 30
+
+        /** The least intrusive device this phone can be for a moment. */
+        fun checkable(report: ScanReport): DeviceKind? = listOf(DeviceKind.MOUSE, DeviceKind.MIDI, DeviceKind.SERIAL)
+            .firstOrNull { Compatibility.verdict(it, report).support == Support.YES }
     }
 }
 
@@ -241,6 +299,15 @@ class Store(private val prefs: SharedPreferences) {
     var pointerSpeed: Int
         get() = prefs.getInt("pointer-speed", 50)
         set(v) = prefs.edit().putInt("pointer-speed", v).apply()
+
+    /** What the last self-check found, kept for the diagnostic report. */
+    var lastCheck: String
+        get() = prefs.getString("last-check", "").orEmpty()
+        set(v) = prefs.edit().putString("last-check", v).apply()
+
+    fun tried(kind: DeviceKind): Boolean = prefs.getBoolean("tried-$kind", false)
+
+    fun setTried(kind: DeviceKind) = prefs.edit().putBoolean("tried-$kind", true).apply()
 
     fun feedback(kind: DeviceKind): String = prefs.getString("feedback-$kind", "").orEmpty()
 

@@ -22,6 +22,8 @@ class HelperClient(private val process: Process, private val listener: Listener)
         /** The computer stopped reading, so waiting input was dropped. */
         fun onStalled(kind: DeviceKind)
         fun onLog(line: String)
+        /** The trial time ran out. The phone is back to normal unless [error] says otherwise. */
+        fun onTrialOver(error: PlugException?)
         /** The helper ended. By then it, or its watchdog, has given the USB port back. */
         fun onClosed()
     }
@@ -76,6 +78,13 @@ class HelperClient(private val process: Process, private val listener: Listener)
     fun unplug() {
         call(Wire.UNPLUG, ByteArray(0), 60)
     }
+
+    /** Ends the trial: the device stays until it is unplugged. */
+    fun keep() {
+        call(Wire.KEEP, ByteArray(0), 60)
+    }
+
+    fun check(kind: DeviceKind): CheckReport = Wire.decodeCheck(call(Wire.CHECK, Wire.text(kind.name), 120))
 
     fun recover() {
         call(Wire.RECOVER, ByteArray(0), 60)
@@ -138,6 +147,8 @@ class HelperClient(private val process: Process, private val listener: Listener)
                 Wire.EVENT_STATE -> listener.onState(Wire.decodeText(frame.body))
                 Wire.EVENT_DATA -> Wire.decodeData(frame.body).let { listener.onData(it.first, it.second) }
                 Wire.EVENT_STALLED -> listener.onStalled(DeviceKind.valueOf(Wire.decodeText(frame.body)))
+                Wire.EVENT_TRIAL_OVER ->
+                    listener.onTrialOver(if (frame.body.isEmpty()) null else Wire.decodeError(frame.body))
                 Wire.EVENT_LOG -> listener.onLog(Wire.decodeText(frame.body))
             }
         }

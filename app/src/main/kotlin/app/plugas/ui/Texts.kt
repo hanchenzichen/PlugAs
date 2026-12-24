@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
+import app.plugas.core.CheckStep
 import app.plugas.core.ComboProblem
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugError
@@ -17,6 +18,7 @@ object Texts {
     const val ROOT_REFUSED = "没拿到 root 权限。请到 root 管理器里允许 PlugAs，再点一次。"
     const val ROOT_ASKING = "正在等 root 授权"
     const val SCANNING = "正在检测这台手机能变成什么"
+    const val CHECKING = "正在体检，大约 20 秒，先别拔线"
     const val PLUGGING = "正在切换 USB"
     const val UNPLUGGING = "正在恢复 USB"
 
@@ -37,7 +39,7 @@ object Texts {
     const val EMPTY_READY = "没有检测到能用的。点右上角的“诊断”，把报告发给开发者。"
 
     const val WARN_TITLE = "插上之前"
-    const val WARN_BODY = "手机变成别的设备时，USB 调试和传文件会先断开。点“断开并恢复”就会回来，实在不行，重启手机一定会恢复。\n\n如果正在传文件，先等它传完。"
+    const val WARN_BODY = "手机变成别的设备时，USB 调试和传文件会先断开。点“断开并恢复”就会回来，实在不行，重启手机一定会恢复。\n\n第一次用某种设备时先试 30 秒，不点“正常，继续用”就自动恢复。\n\n如果正在传文件，先等它传完。"
     const val WARN_AGAIN = "以后不再提示"
     const val CANCEL = "取消"
     const val CLOSE = "知道了"
@@ -48,6 +50,27 @@ object Texts {
     const val STATE_SUSPENDED = "电脑休眠了，或者停用了这个设备"
     const val STATE_UNKNOWN = "这台手机不报告连接状态，直接试就行"
     const val STALLED = "电脑没有在接收，刚才的输入已经丢弃。"
+
+    const val TRIAL_KEEP = "正常，继续用"
+    fun trial(seconds: Long) = "先试一下，$seconds 秒后自动恢复手机的 USB"
+    const val TRIAL_OVER = "30 秒到了，已经自动恢复手机原来的 USB。想一直用，再插一次，点“$TRIAL_KEEP”。"
+
+    const val CHECK_TITLE = "一键体检"
+    const val CHECK_BODY = "自动当一次鼠标再断开，看手机原来的 USB 能不能回来。先用数据线连上电脑，大约 20 秒。"
+    const val CHECK_BUTTON = "开始体检"
+    const val CHECK_NONE = "这台手机没有能用来体检的设备。"
+    const val CHECK_GOOD = "体检通过，手机原来的 USB 能回来。"
+    const val CHECK_NO_COMPUTER = "手机的 USB 能还原，但没等到电脑。插好数据线再体检一次，结果更准。"
+    const val CHECK_BAD = "体检没通过。先别用 PlugAs，把诊断报告发给开发者。USB 不正常的话，重启手机就会恢复。"
+
+    fun step(s: CheckStep) = when (s) {
+        CheckStep.BEFORE -> "记下手机原来的 USB"
+        CheckStep.PLUG -> "插上设备"
+        CheckStep.COMPUTER -> "电脑认出设备"
+        CheckStep.INPUT -> "发送输入"
+        CheckStep.UNPLUG -> "断开设备"
+        CheckStep.BACK -> "手机原来的 USB 回来"
+    }
 
     const val EJECT_TITLE = "在电脑上弹出了吗？"
     const val EJECT_BODY = "这个 U 盘允许电脑写入。没弹出就断开，里面的文件可能损坏。先在电脑上点“安全删除”或“弹出”，再回来断开。"
@@ -130,6 +153,7 @@ object Texts {
         PlugError.NOT_PLUGGED -> "现在没有插着设备。"
         PlugError.BAD_REQUEST -> "这个组合用不了。"
         PlugError.BAD_IMAGE -> "这个镜像用不了。文件要放在手机存储里，名字以 .iso 或 .img 结尾，新建时不能和已有的重名。"
+        PlugError.CD_SIZE -> "这个文件不能当光驱：要在 0.6 MB 到 2.2 GB 之间，再大会被内核截断。可以改用“U 盘”。"
         PlugError.IMAGE_IN_USE -> "这个镜像正被手机系统使用。"
         PlugError.BUILD_FAILED -> "内核不接受这个设备。USB 没有动过，还是原来的样子。"
         PlugError.SYSTEM_UNBIND_FAILED -> "手机原来的 USB 断不开。USB 还是原来的样子。"

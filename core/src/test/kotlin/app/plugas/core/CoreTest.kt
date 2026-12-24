@@ -50,6 +50,13 @@ class CoreTest {
     @Test fun messagesSurviveTheTrip() {
         val report = scan("hid" to ProbeResult.OK)
         assertEquals(report, Wire.decodeScan(Wire.encode(report)))
+        val told = report.copy(facts = mapOf("ro.board.platform" to "kalama"))
+        assertEquals(told, Wire.decodeScan(Wire.encode(told)))
+        val check = CheckReport(DeviceKind.MOUSE, listOf(CheckLine(CheckStep.BACK, CheckResult.FAILED, "g1 none", 12)))
+        assertEquals(check, Wire.decodeCheck(Wire.encode(check)))
+        assertTrue("FAILED" in check.text())
+        val trial = PlugRequest(setOf(DeviceKind.MOUSE), trialSeconds = 30)
+        assertEquals(trial, Wire.decodePlug(Wire.encode(trial)))
         val request = PlugRequest(setOf(DeviceKind.DISK, DeviceKind.KEYBOARD), DiskImage("/data/media/0/PlugAs/U盘.img", true))
         assertEquals(request, Wire.decodePlug(Wire.encode(request)))
         val (kind, data) = Wire.decodeData(Wire.encodeData(DeviceKind.SERIAL, byteArrayOf(1, 2)))
@@ -84,10 +91,30 @@ class CoreTest {
         }
     }
 
+    @Test fun reportsNameNoFiles() {
+        val log = "BAD_IMAGE /data/media/0/我的/税单 2026.img is in use\nwrite /sdcard/DCIM/a.jpg\n/config/usb_gadget/g1/UDC: busy\n" +
+            "/mnt/user/0/emulated/0/Download/secret.iso"
+        assertEquals("BAD_IMAGE <image> is in use\nwrite <file>\n/config/usb_gadget/g1/UDC: busy\n<image>", Redact.report(log))
+    }
+
     @Test fun shellQuotingHoldsAgainstHostilePaths() {
         val nasty = "/data/it's; \$(reboot) `id` \"x\"\\"
         val said = RootHelper.run(listOf("sh", "-c", "printf %s " + HelperMain.quote(nasty)))
         assertEquals(nasty, said)
+    }
+
+    @Test(timeout = 8000) fun aHangingToolIsGivenUp() {
+        assertEquals("fine", RootHelper.run(listOf("echo", "fine"), 1))
+        try {
+            RootHelper.run(listOf("sleep", "60"), 1)
+            fail("waited to the end")
+        } catch (_: IOException) {
+        }
+    }
+
+    @Test fun aDiskTooLongForACdIsKnown() {
+        assertTrue(Images.CD_SIZES.last % 2048 == 0L && Images.CD_SIZES.last / 2048 == 1_151_999L)
+        assertTrue(2_300_000_000L in Images.CD_SIZES && 2_400_000_000L !in Images.CD_SIZES)
     }
 
     @Test fun onlyImagesInSharedStorageAreAccepted() {

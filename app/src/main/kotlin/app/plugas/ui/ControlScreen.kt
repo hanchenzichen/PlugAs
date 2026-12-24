@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -20,6 +21,13 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     private val title = kit.text("", 18f, bold = true)
     private val status = kit.text("", 13f, kit.color.faint)
     private val warning = kit.text(Texts.STALLED, 13f, kit.color.danger)
+    private val trialText = kit.text("", 14f, kit.color.onWarn)
+    private val trialBar = with(kit) {
+        row(trialText.at(weighted()), button(Texts.TRIAL_KEEP, Kit.Look.MAIN) { host.keep() }, gap = 12)
+            .pad(16, 10).apply { background = shape(color.warn, 16) }
+            .at(matchWide().apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+    }
+    private val tick = Runnable { showTrial() }
     private val tabs = LinearLayout(host)
     private val stage = FrameLayout(host)
 
@@ -30,6 +38,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
                 button(Texts.UNPLUG, Kit.Look.MAIN, R.drawable.ic_settings_backup_restore) { host.unplug() },
                 gap = 12,
             ).pad(20, 10),
+            trialBar,
             warning.pad(20, 0),
             HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
@@ -80,10 +89,21 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         }
         status.setTextColor(if (Engine.usbState == "configured") kit.color.good else kit.color.faint)
         warning.visibility = if (Engine.stalled) View.VISIBLE else View.GONE
+        showTrial()
         active?.let { panels[it]?.refresh() }
     }
 
+    private fun showTrial() {
+        trialBar.removeCallbacks(tick)
+        val left = Engine.trialEnd - SystemClock.elapsedRealtime()
+        trialBar.visibility = if (Engine.trialEnd > 0) View.VISIBLE else View.GONE
+        if (Engine.trialEnd == 0L) return
+        trialText.text = Texts.trial(maxOf(0, (left + 999) / 1000))
+        if (left > 0) trialBar.postDelayed(tick, 500)
+    }
+
     override fun onLeave() {
+        trialBar.removeCallbacks(tick)
         for (p in panels.values) p.release()
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }

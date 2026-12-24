@@ -61,6 +61,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val waiting = when {
             Engine.root == Root.ASKING -> Texts.ROOT_ASKING
             Engine.phase == Phase.SCANNING -> Texts.SCANNING
+            Engine.phase == Phase.CHECKING -> Texts.CHECKING
             Engine.phase == Phase.PLUGGING -> Texts.PLUGGING
             Engine.phase == Phase.UNPLUGGING -> Texts.UNPLUGGING
             else -> null
@@ -74,10 +75,11 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         } else {
             add(statusCard(), 12)
         }
-        if (report != null && !choosing && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) {
+        if (!choosing && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) {
             add(crashCard(report), 12)
         }
-        catalogue(report ?: return)
+        if (!choosing && host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) add(checkCard(), 12)
+        catalogue(report)
         if (choosing) bottom.addView(comboBar(report))
         list.addView(space(24))
     }
@@ -91,6 +93,15 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             text(Texts.ROOT_TITLE, 20f, bold = true),
             text(if (Engine.root == Root.REFUSED) Texts.ROOT_REFUSED else Texts.ROOT_BODY, 15f, color.faint),
             button(Texts.ROOT_BUTTON, Kit.Look.MAIN) { Engine.scan() }.at(matchWide().apply { topMargin = dp(6) }),
+        )
+    }
+
+    private fun checkCard() = with(kit) {
+        card(
+            text(Texts.CHECK_TITLE, 18f, bold = true),
+            text(Texts.CHECK_BODY, 14f, color.faint),
+            button(Texts.CHECK_BUTTON) { host.check() },
+            gap = 10,
         )
     }
 

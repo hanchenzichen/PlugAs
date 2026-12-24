@@ -23,6 +23,7 @@ object LabTest : HelperClient.Listener {
     val states = LinkedBlockingQueue<String>()
     val serial = LinkedBlockingQueue<Byte>()
     val stalls = LinkedBlockingQueue<DeviceKind>()
+    val trials = LinkedBlockingQueue<String>()
     @Volatile var last = ""
     var failed = 0
     var client: HelperClient? = null
@@ -30,6 +31,7 @@ object LabTest : HelperClient.Listener {
     override fun onState(state: String) { last = state; states.add(state) }
     override fun onData(kind: DeviceKind, data: ByteArray) { data.forEach { serial.add(it) } }
     override fun onStalled(kind: DeviceKind) { stalls.add(kind) }
+    override fun onTrialOver(error: PlugException?) { trials.add(error?.toString() ?: "restored") }
     override fun onLog(line: String) = println("    log: $line")
     override fun onClosed() {}
 
@@ -174,6 +176,21 @@ object LabTest : HelperClient.Listener {
             val sr = until("cd drive") { File("/dev/sr1").takeIf { it.exists() && runCatching { it.inputStream().use { i -> i.read() } }.getOrDefault(-1) == 0 } }
             expect(sr.readBytes().contentEquals(iso.readBytes())) { "content differs" }; c.unplug()
         }
+        check("a CD at the kernel's limit arrives whole, a bigger one is refused first") {
+            val iso = File(media, "Download/big.iso")
+            RandomAccessFile(iso, "rw").use { it.setLength(Images.CD_SIZES.last) }
+            c.plug(PlugRequest(setOf(DeviceKind.CDROM), DiskImage(iso.path, false))); ready()
+            val blocks = until("cd size") { rd("/sys/block/sr1/size").toLongOrNull()?.takeIf { it > 0 && runCatching { File("/dev/sr1").inputStream().use { i -> i.read() } }.isSuccess } }
+            println("    computer sees $blocks sectors of ${iso.length() / 512}"); expect(rd("/sys/block/sr1/size").toLong() * 512 == iso.length()) { "cut off" }
+            c.unplug()
+            for (size in listOf(Images.CD_SIZES.last + 2048, Images.CD_SIZES.first - 1)) {
+                RandomAccessFile(iso, "rw").use { it.setLength(size) }
+                try { c.plug(PlugRequest(setOf(DeviceKind.CDROM), DiskImage(iso.path, false))); expect(false) { "accepted $size" } }
+                catch (e: PlugException) { expect(e.code == PlugError.CD_SIZE) { e } }
+                expect(udc("g1") == "dummy_udc.0") { "g1 touched" }
+            }
+            iso.delete()
+        }
         check("paths outside shared storage are refused") {
             for (p in listOf("/dev/sda", "/etc/passwd", "$media/../x.img", "$media/Download")) try {
                 c.plug(PlugRequest(setOf(DeviceKind.DISK), DiskImage(p, true))); expect(false) { "accepted $p" }
@@ -256,6 +273,31 @@ object LabTest : HelperClient.Listener {
         check("ten quick switches in a row") {
             repeat(10) { c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))); c.send(DeviceKind.KEYBOARD, KeyboardReport.press(0, 4)); c.unplug() }
             expect(udc("g1") == "dummy_udc.0" && picture("g1") == before) { "not restored" }
+        }
+        check("a trial ends by itself and gives the port back") {
+            c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD), trialSeconds = 4)); ready()
+            val note = trials.poll(12, TimeUnit.SECONDS); expect(note == "restored") { "$note" }
+            expect(udc("g1") == "dummy_udc.0" && picture("g1") == before && clean()) { "not restored" }
+            c.unplug() // The app may still ask, which has to be harmless.
+        }
+        check("a device that is kept outlives its trial") {
+            c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD), trialSeconds = 3)); ready(); c.keep(); Thread.sleep(5000)
+            expect(trials.isEmpty() && udc("plugas") == "dummy_udc.0") { "gone: $trials" }; c.unplug()
+            expect(udc("g1") == "dummy_udc.0" && clean()) { "not restored" }
+        }
+        check("trials that end in the same moment as other requests") {
+            repeat(4) { i -> c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD), trialSeconds = 1)); Thread.sleep(700L + 150 * i); c.unplug() }
+            trials.clear(); expect(udc("g1") == "dummy_udc.0" && picture("g1") == before && clean()) { "not restored" }
+        }
+        check("the self-check passes and leaves the phone as it was") {
+            val r = c.check(DeviceKind.MOUSE); println("    " + r.text().replace("\n", "\n    "))
+            expect(r.passed && r.lines.all { it.result == CheckResult.PASSED } && r.lines.size == 6) { r }
+            expect(udc("g1") == "dummy_udc.0" && picture("g1") == before && clean()) { "not restored" }
+            expect(c.scan().facts["sys.usb.state"] == "mtp,adb") { "facts" }
+        }
+        check("the app dies during a trial") {
+            c.plug(PlugRequest(setOf(DeviceKind.MOUSE), trialSeconds = 60)); ready(); c.close()
+            until("restored") { if (udc("g1") == "dummy_udc.0" && clean()) true else null }; c = start()
         }
         check("the app disappears: the helper gives the port back") {
             c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD))); ready(); c.close()

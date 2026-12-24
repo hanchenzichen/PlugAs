@@ -61,7 +61,7 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
         val file = File(image.path)
         val iso = file.extension.equals("iso", ignoreCase = true)
         val own = file.parentFile?.name == Images.FOLDER
-        val tooBig = cdrom && image.size > CD_LIMIT
+        val tooBig = cdrom && image.size > Images.CD_SIZES.last
         val writable = Switch(context).apply {
             text = "允许电脑写入"
             textSize = 15f
@@ -74,7 +74,7 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
             column(text(file.name, 16f, bold = true), text(size(image.size), 13f, color.faint), gap = 2).at(weighted()),
             gap = 14,
         ))
-        if (tooBig) parts.add(text("超过 2.3 GB，当光驱会被截断。返回选“U 盘”，多数系统安装镜像也能用。", 13f, color.danger))
+        if (tooBig) parts.add(text("超过 2.2 GB，当光驱会被截断。返回选“U 盘”，多数系统安装镜像也能用。", 13f, color.danger))
         if (!cdrom && !iso) parts.add(writable)
         if (!tooBig) {
             parts.add(button(Texts.PLUG, Kit.Look.SOFT, R.drawable.ic_cable) {
@@ -103,9 +103,6 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
     }
 
     companion object {
-        /** The kernel's virtual CD holds 256 "minutes"; anything longer is silently cut off. */
-        const val CD_LIMIT = (256L * 60 * 75 - 1) * 2048
-
         fun size(bytes: Long): String = when {
             bytes >= 1L shl 30 -> "%.1f GB".format(bytes / 1073741824.0)
             else -> "%.1f MB".format(bytes / 1048576.0)

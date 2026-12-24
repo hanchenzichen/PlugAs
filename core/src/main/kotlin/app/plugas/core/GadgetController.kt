@@ -15,6 +15,10 @@ data class Plugged(
     val nodes: Map<DeviceKind, File>,
 )
 
+data class SystemPort(val gadget: String, val state: String, val functions: List<String>) {
+    override fun toString() = if (gadget.isEmpty()) "nothing connected" else "$gadget $state ${functions.joinToString(" ")}"
+}
+
 /**
  * Switches the USB port between the phone's own identity and ours.
  *
@@ -136,6 +140,14 @@ class GadgetController(
         return GadgetFs.read(File(paths.controllers, "${p.controller}/state")).ifEmpty { STATE_UNKNOWN }
     }
 
+    /** The phone's own gadget and how its connection to the computer stands. */
+    fun systemPort(): SystemPort {
+        val g = scanner.readGadgets().firstOrNull { it.name != NAME && it.controller.isNotEmpty() }
+            ?: return SystemPort("", STATE_NONE, emptyList())
+        val state = GadgetFs.read(File(paths.controllers, "${g.controller}/state")).ifEmpty { STATE_UNKNOWN }
+        return SystemPort(g.name, state, g.linked)
+    }
+
     /**
      * True if the computer sends something on this node that has to be read: serial data, or the
      * keyboard lights on kernels that can't route them over the control pipe.
@@ -215,6 +227,9 @@ class GadgetController(
             Images.require(paths, image.path)
         } catch (e: IOException) {
             throw PlugException(PlugError.BAD_IMAGE, e.message.orEmpty(), e)
+        }
+        if (DeviceKind.CDROM in request.kinds && file.length() !in Images.CD_SIZES) {
+            throw PlugException(PlugError.CD_SIZE, "${file.length()} bytes")
         }
         // Two writers on one file system would destroy it.
         val target = file.path

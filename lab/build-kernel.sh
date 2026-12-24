@@ -1,10 +1,12 @@
 #!/bin/bash
 # Builds the Linux kernel for the test machine: every USB function, plus a loop-back USB controller.
 # Needs: apt install linux-source flex bison bc libelf-dev libssl-dev gcc make
-# Usage: lab/build-kernel.sh <empty folder>     Takes about ten minutes.
+# Usage: lab/build-kernel.sh <empty folder> [linux-source tarball]     Takes about ten minutes.
+# Phones run many kernels, so test an old and a new one too: other Ubuntu releases carry their source packages.
 set -euo pipefail
-dir=$1; mkdir -p "$dir"; cd "$dir"
-tar xjf /usr/src/linux-source-*/linux-source-*.tar.bz2 --strip-components=1
+dir=$1; mkdir -p "$dir"
+source=$(realpath "${2:-$(ls /usr/src/linux-source-*/linux-source-*.tar.* | tail -1)}"); cd "$dir"
+tar xf "$source" --strip-components=1
 make defconfig
 on=(USB_GADGET USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_ACM USB_CONFIGFS_NCM USB_CONFIGFS_ECM
   USB_CONFIGFS_EEM USB_CONFIGFS_RNDIS USB_CONFIGFS_MASS_STORAGE USB_CONFIGFS_F_FS USB_CONFIGFS_F_UAC1 USB_CONFIGFS_F_UAC2
@@ -13,7 +15,7 @@ on=(USB_GADGET USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_ACM U
   USB_VIDEO_CLASS HIDRAW INPUT_EVDEV INPUT_JOYDEV NET_9P NET_9P_VIRTIO 9P_FS VIRTIO_PCI ISO9660_FS VFAT_FS BLK_DEV_SR)
 for o in "${on[@]}"; do ./scripts/config -e "$o"; done
 ./scripts/config -d DRM -d WLAN -d MODULES -d WERROR -d DEBUG_INFO -e DEBUG_INFO_NONE \
-  --set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS ""
+  -d SECURITY_SELINUX --set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS ""
 make olddefconfig
 make -j"$(nproc)" bzImage
 echo "kernel: $dir/arch/x86/boot/bzImage"

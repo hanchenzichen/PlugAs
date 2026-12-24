@@ -40,14 +40,34 @@ data class ScanReport(
     val hidInUse: Int,
     /** Set when an earlier session ended without cleaning up, for example because the phone restarted. */
     val lastFailure: String,
+    /** A few settings of the phone that explain USB trouble. Nothing in here identifies the phone. */
+    val facts: Map<String, String> = emptyMap(),
 )
 
-/** What to plug in. [image] is used by DISK and CDROM only. */
-data class PlugRequest(val kinds: Set<DeviceKind>, val image: DiskImage? = null)
+/**
+ * What to plug in. [image] is used by DISK and CDROM only. With [trialSeconds], the helper goes back
+ * by itself after that time unless it is told to keep the device, whatever happens to the app.
+ */
+data class PlugRequest(val kinds: Set<DeviceKind>, val image: DiskImage? = null, val trialSeconds: Int = 0)
 
 data class DiskImage(val path: String, val writable: Boolean)
 
 data class ImageFile(val path: String, val size: Long)
+
+enum class CheckStep { BEFORE, PLUG, COMPUTER, INPUT, UNPLUG, BACK }
+
+enum class CheckResult { PASSED, FAILED, SKIPPED }
+
+data class CheckLine(val step: CheckStep, val result: CheckResult, val detail: String, val millis: Long)
+
+/** What came out of plugging a device in and going back, tried once without the user doing anything. */
+data class CheckReport(val kind: DeviceKind, val lines: List<CheckLine>) {
+    val passed: Boolean get() = lines.none { it.result == CheckResult.FAILED }
+
+    /** For the diagnostic report. */
+    fun text(): String = "check with $kind: " + (if (passed) "passed" else "FAILED") +
+        lines.joinToString("") { "\n  ${it.step} ${it.result} ${it.millis} ms ${it.detail}".trimEnd() }
+}
 
 /** Raised for anything the user should read about. [code] picks the wording, [detail] is technical. */
 class PlugException(val code: PlugError, val detail: String, cause: Throwable? = null) :
@@ -60,6 +80,7 @@ enum class PlugError {
     NOT_PLUGGED,
     BAD_REQUEST,
     BAD_IMAGE,
+    CD_SIZE,
     IMAGE_IN_USE,
     BUILD_FAILED,
     SYSTEM_UNBIND_FAILED,
@@ -85,6 +106,8 @@ object Wire {
     const val CREATE_IMAGE = 6
     const val RECOVER = 7
     const val FORGET = 8
+    const val KEEP = 9
+    const val CHECK = 10
 
     // Replies
     const val OK = 100
@@ -95,6 +118,7 @@ object Wire {
     const val EVENT_DATA = 121
     const val EVENT_STALLED = 122
     const val EVENT_LOG = 123
+    const val EVENT_TRIAL_OVER = 124
 
     class Frame(val type: Int, val id: Int, val body: ByteArray)
 
@@ -154,6 +178,7 @@ object Wire {
         list(r.probeErrors.entries) { writeUTF(it.key); writeUTF(it.value) }
         writeInt(r.hidInUse)
         writeUTF(r.lastFailure)
+        list(r.facts.entries) { writeUTF(it.key); writeUTF(it.value) }
     }
 
     fun decodeScan(body: ByteArray): ScanReport = reader(body).run {
@@ -167,6 +192,7 @@ object Wire {
             probeErrors = list { readUTF() to readUTF() }.toMap(),
             hidInUse = readInt(),
             lastFailure = readUTF(),
+            facts = list { readUTF() to readUTF() }.toMap(),
         )
     }
 
@@ -177,11 +203,24 @@ object Wire {
             writeUTF(r.image.path)
             writeBoolean(r.image.writable)
         }
+        writeInt(r.trialSeconds)
     }
 
     fun decodePlug(body: ByteArray): PlugRequest = reader(body).run {
         val kinds = list { DeviceKind.valueOf(readUTF()) }.toSet()
-        PlugRequest(kinds, if (readBoolean()) DiskImage(readUTF(), readBoolean()) else null)
+        PlugRequest(kinds, if (readBoolean()) DiskImage(readUTF(), readBoolean()) else null, readInt())
+    }
+
+    fun encode(r: CheckReport): ByteArray = body {
+        writeUTF(r.kind.name)
+        list(r.lines) { writeUTF(it.step.name); writeUTF(it.result.name); writeUTF(it.detail.take(2000)); writeLong(it.millis) }
+    }
+
+    fun decodeCheck(body: ByteArray): CheckReport = reader(body).run {
+        CheckReport(
+            DeviceKind.valueOf(readUTF()),
+            list { CheckLine(CheckStep.valueOf(readUTF()), CheckResult.valueOf(readUTF()), readUTF(), readLong()) },
+        )
     }
 
     fun encodeImages(images: List<ImageFile>): ByteArray = body {
