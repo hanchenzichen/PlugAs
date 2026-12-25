@@ -15,6 +15,8 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 </p>
 <p><img src="docs/pictures/en-board.png" width="620" alt="Turned sideways it is a full computer keyboard"></p>
 
+> **⚠️ Don't install this on phones with Linux 4.19 or older for now.** One phone with Android 13 and Linux 4.19 kept restarting by itself after a test version was installed, and the cause is still being looked for. If you have it installed: pull the cable, uninstall PlugAs, then restart the phone once. There will be no new package until this is understood. The kernel version is in the phone's settings, under About phone.
+
 > **This is a test version: apart from the second screen, which worked on one real phone, nothing has been tested on a real phone yet.**
 > The core has only run against Linux kernels in a virtual machine, and the screens have only been drawn on a computer. That is where the pictures above come from, with sample data. Try it with a computer and files that don't matter first.
 
