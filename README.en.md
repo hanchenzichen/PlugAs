@@ -25,6 +25,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **Counting stock, noting parcels:** scan a code and it is typed into the table on the computer.
 - **The remote is gone:** over Bluetooth the phone is a keyboard and a touchpad for TVs, tablets and computers, without root.
 - **One gamepad short:** the phone is the second one.
+- **Broken webcam:** the phone is the camera for your meeting, front or back, over the USB cable.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
@@ -32,7 +33,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks.
 - **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this only, and unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner, and for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair.
 
 ## Getting started
 
@@ -59,7 +60,8 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | No | Passed | Untested |
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
-| USB network, webcam | Takes you to Android's own feature | No | Not applicable | Untested |
+| Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
+| USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.

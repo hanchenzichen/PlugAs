@@ -8,4 +8,4 @@ done
 libs=$cache/junit-4.13.2.jar:$cache/hamcrest-core-1.3.jar:$cache/kotlin-stdlib-1.9.25.jar
 java -cp "$cache/kotlinc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -jvm-target 1.8 \
   -cp "$libs" -d "$out" "$root/core/src/main/kotlin" "$root/core/src/test/kotlin"
-java -cp "$out:$libs" org.junit.runner.JUnitCore app.plugas.core.CoreTest app.plugas.core.WirelessTest app.plugas.core.scan.ScanTest
+java -cp "$out:$libs" org.junit.runner.JUnitCore app.plugas.core.CoreTest app.plugas.core.WirelessTest app.plugas.core.WebcamTest app.plugas.core.scan.ScanTest

@@ -100,7 +100,7 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
             val state = File(app.filesDir, "root").apply { mkdirs() }
             // Work profiles and second users have shared storage of their own.
             val user = Process.myUid() / 100000
-            val command = HelperMain.command(app.applicationInfo.sourceDir, state.path, "/data/media/$user")
+            val command = HelperMain.command(app.applicationInfo.sourceDir, state.path, "/data/media/$user", app.applicationInfo.nativeLibraryDir.orEmpty())
             val process = ProcessBuilder("su", "-c", command).start()
             val fresh = HelperClient(process, this)
             fresh.connect(60)

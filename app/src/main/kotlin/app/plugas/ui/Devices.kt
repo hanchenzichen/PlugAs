@@ -93,6 +93,8 @@ class Devices(private val host: MainActivity) {
         when {
             Engine.isBusy -> Unit
             wireless(kind) -> choose(kind, report)
+            // Some phones have a camera mode of their own where ours can't work.
+            v.support == Support.NO && kind == DeviceKind.WEBCAM -> explainSystem(kind)
             v.support == Support.NO -> host.message(Texts.cant(kind), Texts.cantBody(v.reason))
             kind.stage == Stage.PLANNED -> host.message(Texts.planned(kind), Texts.PLANNED_BODY)
             kind.stage == Stage.SYSTEM -> explainSystem(kind)

@@ -2,6 +2,7 @@
 # Builds app-debug.apk without Gradle, the Android SDK or Google's servers.
 # Needs a JDK, Maven Central, and on Debian or Ubuntu:
 #   apt install aapt apksigner zipalign dalvik-exchange dexdump
+#   and what tools/build-cam.sh needs
 # Usage: tools/build-apk.sh [output.apk]     Caches downloads in ~/.cache/plugas-build
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -86,6 +87,10 @@ dexdump -d "$work/dex/classes.dex" > "$work/dex.txt"
 [ -s "$work/dex.txt" ]
 if grep -E 'invoke-(custom|polymorphic)' "$work/dex.txt"; then echo "invokedynamic left in the code" >&2; exit 1; fi
 (cd "$work/dex" && zip -q "$work/base.apk" classes.dex)
+
+echo "camera program"
+"$root/tools/build-cam.sh" "$work/native"
+(cd "$work/native" && zip -qr "$work/base.apk" lib)
 
 echo "sign"
 key=${PLUGAS_KEYSTORE:-$HOME/.cache/plugas-build/debug.keystore}

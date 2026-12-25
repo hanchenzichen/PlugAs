@@ -174,7 +174,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     /** Nothing stays pressed while a question covers the controls. A camera goes on. */
     fun letGo() {
-        if (active != DeviceKind.SCANNER) panels[active]?.release()
+        if (active != DeviceKind.SCANNER && active != DeviceKind.WEBCAM) panels[active]?.release()
         Engine.letGo()
     }
 

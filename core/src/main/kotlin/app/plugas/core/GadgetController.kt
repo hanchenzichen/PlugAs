@@ -50,6 +50,7 @@ class GadgetController(
             throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
         }
         val image = checkImage(request)
+        if (DeviceKind.WEBCAM in request.kinds && !paths.plugcam.canExecute()) throw PlugException(PlugError.NO_PROGRAM, paths.plugcam.path)
         if (hasLeftovers()) recover()
 
         val gadgets = scanner.readGadgets()
@@ -332,6 +333,7 @@ class GadgetController(
                 GadgetFs.write(File(lun, "file"), image!!.path)
             }
             DeviceKind.MIDI -> GadgetFs.write(File(dir, "id"), MIDI_ID)
+            DeviceKind.WEBCAM -> Webcam.build(dir)
             else -> Unit
         }
     }
@@ -356,6 +358,7 @@ class GadgetController(
                     File(paths.dev, "hidg" + GadgetFs.read(File(dir, "dev")).substringAfter(':'))
                 DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + GadgetFs.read(File(dir, "port_num")))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
+                DeviceKind.WEBCAM -> File(paths.dev, videoNode())
                 else -> null
             } ?: continue
             waitFor(node)
@@ -384,6 +387,24 @@ class GadgetController(
         throw PlugException(PlugError.NODE_MISSING, "no sound card for MIDI")
     }
 
+    /** The phone's own cameras are in the same list, but don't hang below a gadget. */
+    private fun videoNode(): String {
+        for (attempt in 0 until 30) {
+            GadgetFs.list(paths.video).firstOrNull { v ->
+                v.name.matches(Regex("video\\d+")) && v.canonicalPath.split('/').any { it.startsWith("gadget") }
+            }?.let { return it.name }
+            Thread.sleep(100)
+        }
+        throw PlugException(PlugError.NODE_MISSING, "no video node")
+    }
+
+    /** The number by which the computer's questions about the picture are told from others. */
+    fun streamingInterface(): Int {
+        val read = GadgetFs.read(File(ours, "functions/${functionName(DeviceKind.WEBCAM)}/streaming/bInterfaceNumber")).toIntOrNull()
+        // The camera comes last, and this is the second of its two interfaces.
+        return read ?: plugged?.request?.kinds.orEmpty().sumOf { it.interfaces } - 1
+    }
+
     private fun waitFor(node: File) {
         for (attempt in 0 until 30) {
             if (node.exists()) return
@@ -409,6 +430,7 @@ class GadgetController(
             DeviceKind.DISK, DeviceKind.CDROM -> "mass_storage.disk"
             DeviceKind.SERIAL -> "acm.serial"
             DeviceKind.MIDI -> "midi.midi"
+            DeviceKind.WEBCAM -> "uvc.camera"
             else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
         }
 
@@ -422,6 +444,7 @@ class GadgetController(
             DeviceKind.CDROM -> "CD-ROM"
             DeviceKind.SERIAL -> "Serial"
             DeviceKind.MIDI -> "MIDI"
+            DeviceKind.WEBCAM -> "Camera"
             else -> kind.name
         }
 

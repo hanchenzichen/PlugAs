@@ -343,6 +343,18 @@ object Texts {
     val SCAN_TOO_LONG get() = say("内容太长，没有打过去", "Too long, not typed")
     fun scanSkipped(characters: String) = say("少打了这些：$characters", "Left out: $characters")
 
+    // Webcam
+    val WEBCAM_WHY get() = say("电脑上有程序在用时，画面才会传过去。", "Pictures go to the computer only while a program there uses the camera.")
+    val WEBCAM_IDLE get() = say("在电脑的软件里选 PlugAs 或 UVC Camera", "In the computer's program, pick PlugAs or UVC Camera")
+    fun webcamWatched(height: Int, upright: Boolean) =
+        say("电脑正在用 · ${height}p" + if (upright) "，横过来画面更大" else "", "In use · ${height}p" + if (upright) ". Larger with the phone on its side" else "")
+    val WEBCAM_HIDDEN get() = say("电脑看到的是“摄像头已关”", "The computer sees “Camera off”")
+    val WEBCAM_COVER get() = say("摄像头已关", "Camera off")
+    val WEBCAM_HIDE get() = say("关画面", "Hide")
+    val WEBCAM_SHOW get() = say("开画面", "Show")
+    val WEBCAM_SWITCH get() = say("换前后摄像头", "Front or back camera")
+    val WEBCAM_ZOOM get() = say("放大", "Zoom")
+
     // Serial and MIDI
     val SERIAL_INPUT get() = say("发给电脑的文字", "Text for the computer")
     val SERIAL_HINT get() = say("电脑上打开 COM 口，波特率随意。", "Open the COM port on the computer, at any speed.")
@@ -507,6 +519,8 @@ object Texts {
         PlugError.TAKEN_OVER -> say("手机系统或别的程序抢走了 USB，已经恢复。", "The phone or another app took USB over. It is back to normal.")
         PlugError.LEFT_ALONE -> say("线拔掉 10 分钟了，已经自动恢复手机的 USB。", "The cable has been out for 10 minutes, so the phone's own USB is back.")
         PlugError.RESTORED_LATE -> say("手机的 USB 刚刚恢复好了。", "The phone's own USB is back now.")
+        PlugError.NO_PROGRAM -> say("安装包里缺摄像头用的小程序。请重新安装 PlugAs。", "A part for the camera is missing. Please install PlugAs again.")
+        PlugError.CAMERA_ENDED -> say("摄像头在这台手机上开不起来，USB 已经恢复。把诊断报告发来能帮上忙。", "The camera does not start on this phone. USB is back to normal. A diagnostic report would help.")
         PlugError.HELPER_LOST -> say("后台程序被系统关了，手机的 USB 已经恢复。", "The helper was closed by the system. The phone's own USB is back.")
         PlugError.INTERNAL -> say("出错了。USB 会自动恢复，如果没有，请重启手机。", "Something went wrong. USB comes back by itself; if not, restart the phone.")
     }

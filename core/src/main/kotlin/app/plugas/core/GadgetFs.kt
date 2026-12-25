@@ -14,11 +14,16 @@ class Paths(
     val controllers: File = File("/sys/class/udc"),
     val dev: File = File("/dev"),
     val asound: File = File("/proc/asound"),
+    val video: File = File("/sys/class/video4linux"),
     /** Files that must survive a crash of the helper. Private to the app, owned by root. */
     val state: File,
     /** Shared storage as the kernel sees it, not the FUSE view under /sdcard. */
     val media: File = File("/data/media/0"),
-)
+    /** The folder of the programs in the APK. */
+    val programs: File = File("/nowhere"),
+) {
+    val plugcam get() = File(programs, "libplugcam.so")
+}
 
 /**
  * ConfigFS access without a shell: every name goes to the kernel as a plain path or value, so there
@@ -119,7 +124,10 @@ object GadgetFs {
             for (lang in list(File(config, "strings"))) step { remove(lang) }
             step { remove(config) }
         }
-        for (function in list(File(gadget, "functions"))) step { remove(function) }
+        for (function in list(File(gadget, "functions"))) {
+            if (function.name.startsWith("uvc.")) for (part in Webcam.parts(function)) step { remove(part) }
+            step { remove(function) }
+        }
         for (lang in list(File(gadget, "strings"))) step { remove(lang) }
         return errors
     }

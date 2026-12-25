@@ -17,7 +17,7 @@ object HelperMain {
         val helper = RootHelper(
             FileInputStream(FileDescriptor.`in`),
             FileOutputStream(FileDescriptor.out),
-            Paths(state = File(args[0]), media = File(args[1])),
+            Paths(state = File(args[0]), media = File(args[1]), programs = File(args[2])),
             property = { name -> runCatching { RootHelper.run(listOf("getprop", name)) }.getOrDefault("") },
         )
         helper.serve()
@@ -28,9 +28,9 @@ object HelperMain {
      * The only shell line in PlugAs. Its parts are paths that Android gave the app; they are quoted
      * anyway, so that no character in them can end up as a command.
      */
-    fun command(apk: String, state: String, media: String): String =
+    fun command(apk: String, state: String, media: String, programs: String): String =
         "export CLASSPATH=${quote(apk)}; exec app_process /system/bin --nice-name=plugas_helper " +
-            "${HelperMain::class.java.name} ${quote(state)} ${quote(media)}"
+            "${HelperMain::class.java.name} ${quote(state)} ${quote(media)} ${quote(programs)}"
 
     fun quote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 }

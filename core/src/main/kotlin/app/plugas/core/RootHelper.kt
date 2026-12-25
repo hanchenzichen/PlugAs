@@ -39,10 +39,10 @@ class RootHelper(
         startWatchdog = Watchdog::start,
         log = ::log,
     )
-    private val channels = HashMap<DeviceKind, Channel>()
+    private val channels = HashMap<DeviceKind, Port>()
 
     /** Nodes that would not close. While one is left, its gadget must not be deleted. */
-    private val stuck = ArrayList<Channel>()
+    private val stuck = ArrayList<Port>()
 
     /** Held while USB is being switched, because a trial can end while a request is being answered. */
     private val switching = Any()
@@ -155,7 +155,9 @@ class RootHelper(
         if (stuck.isNotEmpty()) throw PlugException(PlugError.NODE_STUCK, stuck.joinToString { it.name })
         val plugged = controller.plug(request)
         synchronized(channels) {
-            for ((kind, node) in plugged.nodes) channels[kind] = Channel(kind, node)
+            for ((kind, node) in plugged.nodes) {
+                channels[kind] = if (kind == DeviceKind.WEBCAM) Camera(node, controller.streamingInterface()) else Channel(kind, node)
+            }
         }
         trialEnd = if (request.trialSeconds > 0) clock() + request.trialSeconds * 1000L else null
     }
@@ -217,6 +219,7 @@ class RootHelper(
             if (seen) {
                 waitUntil(2) { hostReady }
                 val channel = synchronized(channels) { channels[kind] }
+                // A camera has nothing to send before somebody looks at it.
                 val moves = if (kind == DeviceKind.MOUSE) MouseReport.move(0, 60, 0) + MouseReport.move(0, -60, 0) else LetGo.of(kind)
                 for (m in moves) channel?.send(m)
                 val arrived = channel != null && waitUntil(3) { channel.delivered >= moves.size }
@@ -240,7 +243,7 @@ class RootHelper(
     }
 
     private fun measure(presses: Int): Delay {
-        val keyboard = synchronized(channels) { channels[DeviceKind.KEYBOARD] }
+        val keyboard = synchronized(channels) { channels[DeviceKind.KEYBOARD] } as? Channel
         if (keyboard == null || !hostReady) throw PlugException(PlugError.BAD_REQUEST, "no computer on the keyboard")
         return DelayTest.run(presses, keyboard.lights()) { keyboard.send(it) }
     }
@@ -256,15 +259,18 @@ class RootHelper(
 
     /**
      * Order matters. Disconnecting first frees writers that wait for the computer; closing the
-     * nodes next means that none is open when the gadget is deleted.
+     * nodes next means that none is open when the gadget is deleted. The camera is the other way
+     * round: its node goes away with the connection, and nothing may hold it by then.
      */
     private fun unplug() {
         hostReady = false
         trialEnd = null
         controller.plugged?.request?.image?.takeIf { it.writable }?.let { settle(File(it.path)) }
-        controller.disconnect()
         val open = synchronized(channels) { channels.values.toList().also { channels.clear() } }
-        open.filterNotTo(stuck) { it.close() }
+        val (cameras, others) = open.partition { it is Camera }
+        cameras.filterNotTo(stuck) { it.close() }
+        controller.disconnect()
+        others.filterNotTo(stuck) { it.close() }
         val wasDisk = controller.plugged?.request?.image?.writable == true
         try {
             controller.unplug(keepGadget = stuck.isNotEmpty())
@@ -331,6 +337,8 @@ class RootHelper(
         val why = when {
             again -> PlugError.RESTORED_LATE
             !controller.holdsPort() -> PlugError.TAKEN_OVER
+            // Without its program the camera keeps everything from the computer, the other devices too.
+            synchronized(channels) { channels.values.any { it is Camera && it.gaveUp } } -> PlugError.CAMERA_ENDED
             awaySince != 0L && clock() - awaySince >= awaySeconds * 1000L -> PlugError.LEFT_ALONE
             else -> return
         }
@@ -358,11 +366,135 @@ class RootHelper(
 
     private fun log(line: String) = event(Wire.EVENT_LOG, Wire.text(line.take(2000)))
 
+    /** What takes the app's data for one device. */
+    private interface Port {
+        val name: String
+        val isClosed: Boolean
+
+        /** Reports that the kernel has taken so far. */
+        val delivered: Int
+        fun send(data: ByteArray)
+        fun checkStall()
+
+        /** False if it still holds the device node after a while. */
+        fun close(): Boolean
+    }
+
+    /**
+     * The camera's program and the pictures for it. Only the newest picture waits, because an old one
+     * is worth nothing. The program ends by itself when this process does.
+     */
+    private inner class Camera(private val node: File, private val streaming: Int) : Port {
+        private val lock = Object()
+        private var waiting: ByteArray? = null
+
+        /** Shown again when nothing new comes. */
+        private var last: ByteArray? = null
+        @Volatile private var open = true
+        @Volatile private var process: Process? = null
+        @Volatile private var watched = false
+
+        /** It ended at once each time. */
+        @Volatile var gaveUp = false
+            private set
+        private val runner = thread(name = "camera", isDaemon = true) { runLoop() }
+
+        override val name: String get() = "WEBCAM"
+        override val isClosed: Boolean get() = !runner.isAlive && process?.isAlive != true
+        @Volatile override var delivered = 0
+            private set
+
+        override fun send(data: ByteArray) = synchronized(lock) {
+            waiting = data
+            lock.notifyAll()
+        }
+
+        override fun checkStall() = Unit
+
+        private fun runLoop() {
+            var tries = 0
+            while (open && tries < 5) {
+                val since = System.nanoTime()
+                try {
+                    val command = listOf(paths.plugcam.path, node.path, streaming.toString()) + Webcam.SIZES.map { "${it.width}x${it.height}x${it.fps}" }
+                    val fresh = ProcessBuilder(command).redirectErrorStream(true).start()
+                    process = fresh
+                    // Let go of again at the very moment it started.
+                    if (!open) fresh.outputStream.close()
+                    val writer = thread(name = "camera-write", isDaemon = true) { writeLoop(fresh) }
+                    fresh.inputStream.bufferedReader().forEachLine { heard(it) }
+                    writer.join()
+                    fresh.waitFor()
+                } catch (e: IOException) {
+                    if (open) log("camera: $e")
+                }
+                heard("stop")
+                // It is not meant to end by itself. If it runs for a while each time, trying again is right.
+                if (open) log("camera: the program ended, ${process?.let { runCatching { it.exitValue() }.getOrNull() }}")
+                tries = if (System.nanoTime() - since > 10_000_000_000L) 1 else tries + 1
+                if (open) Thread.sleep(500)
+            }
+            gaveUp = open
+        }
+
+        private fun heard(line: String) {
+            val size = if (line.startsWith("start ")) PictureSize.parse(line.removePrefix("start ")) else null
+            when {
+                size != null -> watched = true
+                line == "stop" -> if (watched) watched = false else return
+                line == "ready" -> return
+                else -> return log("camera: $line")
+            }
+            // What is left has the size of an earlier wish, and may be something that nobody should see now.
+            synchronized(lock) {
+                waiting = null
+                last = null
+            }
+            event(Wire.EVENT_DATA, Wire.encodeData(DeviceKind.WEBCAM, Wire.text(size?.toString().orEmpty())))
+        }
+
+        private fun writeLoop(target: Process) {
+            try {
+                val out = DataOutputStream(target.outputStream)
+                while (open && target.isAlive) {
+                    val picture = synchronized(lock) {
+                        if (waiting == null) lock.wait(REPEAT_MILLIS)
+                        if (waiting != null) last = waiting
+                        waiting = null
+                        // A picture that never changes is repeated now and then, or programs take the camera for dead.
+                        last
+                    }
+                    if (picture == null || !watched) continue
+                    out.writeInt(picture.size)
+                    out.write(picture)
+                    out.flush()
+                    delivered++
+                }
+            } catch (_: IOException) {
+                // The program ended. The other thread sees that too.
+            } catch (_: InterruptedException) {
+            }
+        }
+
+        override fun close(): Boolean {
+            open = false
+            synchronized(lock) { lock.notifyAll() }
+            val running = process
+            // The end of its input is the program's sign to let go of the device in good order.
+            thread(name = "camera-close", isDaemon = true) { runCatching { running?.outputStream?.close() } }
+            if (running?.waitFor(1500, TimeUnit.MILLISECONDS) == false) running.destroyForcibly()
+            runner.join(1000)
+            if (isClosed) return true
+            log("camera: ${node.path} would not close")
+            return false
+        }
+    }
+
     /**
      * One device node with its own threads, so that a stuck computer never blocks the app.
      * File channels are used because closing one also ends a read or write that is still waiting.
      */
-    private inner class Channel(private val kind: DeviceKind, private val node: File) {
+    private inner class Channel(private val kind: DeviceKind, private val node: File) : Port {
         private val queue = ArrayBlockingQueue<ByteArray>(QUEUE)
         @Volatile private var open = true
         @Volatile private var sink: FileChannel? = null
@@ -374,15 +506,14 @@ class RootHelper(
         private var capsOn: Boolean? = null
         @Volatile private var reader = if (controller.sendsBack(kind)) listen() else null
 
-        val name: String get() = kind.name
-        val isClosed: Boolean get() = !writer.isAlive && reader?.isAlive != true
+        override val name: String get() = kind.name
+        override val isClosed: Boolean get() = !writer.isAlive && reader?.isAlive != true
 
         /** Something was dropped, so the computer may believe that a key is still down. */
         @Volatile private var dropped = false
         @Volatile private var writingSince = 0L
 
-        /** Reports that the kernel has taken so far. */
-        @Volatile var delivered = 0
+        @Volatile override var delivered = 0
             private set
 
         private fun listen() = thread(name = "read-$kind", isDaemon = true) { readLoop() }
@@ -397,7 +528,7 @@ class RootHelper(
             return capsChanges
         }
 
-        fun send(data: ByteArray) {
+        override fun send(data: ByteArray) {
             // Keys pressed while no computer listens must not arrive later in some other window.
             if (hostReady && open && queue.offer(data)) return
             drop()
@@ -409,14 +540,14 @@ class RootHelper(
         }
 
         /** A computer that doesn't read for a while won't want the old keys once it does again. */
-        fun checkStall() {
+        override fun checkStall() {
             val since = writingSince
             if (since == 0L || System.nanoTime() - since < STALL_NANOS || queue.isEmpty()) return
             drop()
             event(Wire.EVENT_STALLED, Wire.text(kind.name))
         }
 
-        fun close(): Boolean {
+        override fun close(): Boolean {
             open = false
             queue.clear()
             // Usually both threads end by themselves now, because the port was disconnected.
@@ -530,6 +661,7 @@ class RootHelper(
             "init.svc.vendor.usb-gadget-hal", "ro.usb.uvc.enabled",
         )
         private const val QUEUE = 5000
+        private const val REPEAT_MILLIS = 400L
         private const val STALL_NANOS = 2_000_000_000L
 
         /** A tool that takes longer than this has hung, and giving USB back must not wait for it. */

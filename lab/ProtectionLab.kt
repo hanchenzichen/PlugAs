@@ -87,8 +87,8 @@ object ProtectionLab {
         check("the computer is still writing when the app goes away: the drive waits for it") {
             c.plug(PlugRequest(setOf(DeviceKind.DISK), DiskImage(image.path, true))); ready()
             val disk = until("disk") { File("/sys/block").listFiles()!!.firstOrNull { "dummy_hcd" in it.canonicalPath && File(it, "size").readText().trim().toLong() > 0 } }
-            var on = true; var wrote = 0L; val block = ByteArray(65536) { 0x5a }
-            val t = thread { RandomAccessFile("/dev/${disk.name}", "rwd").use { f -> var at = 8L shl 20; while (on) { f.seek(at); f.write(block); wrote = System.currentTimeMillis(); at += block.size } } }
+            val end = File(disk, "size").readText().trim().toLong() * 512 - 65536; var on = true; var wrote = 0L; val block = ByteArray(65536) { 0x5a }
+            val t = thread { RandomAccessFile("/dev/${disk.name}", "rwd").use { f -> var at = 8L shl 20; while (on) { f.seek(at); f.write(block); wrote = System.currentTimeMillis(); at += block.size; if (at > end) at = 8L shl 20 } } }
             Thread.sleep(1500); c.close(); Thread.sleep(3000); expect(udc("plugas") == "dummy_udc.0") { "pulled while the computer was writing" }
             on = false; t.join(); val quiet = wrote; until("restored") { if (udc("g1") == "dummy_udc.0" && clean()) true else null }
             println("    unplugged ${System.currentTimeMillis() - quiet} ms after the last write"); process.waitFor(); c = start()

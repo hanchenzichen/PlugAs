@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only for the 30 seconds of a trial, so that it ends on time. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Only for the scanner, and asked for only when it is opened. -->
+    <!-- Only for the scanner and the webcam, and asked for only when one of them is opened. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -24,6 +24,7 @@
         android:name=".PlugApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
+        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"

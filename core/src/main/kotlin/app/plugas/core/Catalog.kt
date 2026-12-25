@@ -41,7 +41,7 @@ enum class DeviceKind(
     DISK(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
     CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
-    WEBCAM(Category.MEDIA, Stage.SYSTEM, listOf("uvc"), 2, 0, 2),
+    WEBCAM(Category.MEDIA, Stage.BUILT_IN, listOf("uvc"), 2, 0, 2),
     SOUND_CARD(Category.MEDIA, Stage.PLANNED, listOf("uac2", "uac1"), 2, 1, 3),
 
     MIDI(Category.MUSIC, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
@@ -63,7 +63,7 @@ enum class DeviceKind(
          * in this list is part of the number by which Windows remembers a combination.
          */
         val pluggable: List<DeviceKind> =
-            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER)
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"

@@ -26,9 +26,12 @@ class Watchdog private constructor(private val pipe: OutputStream) {
 read -r word
 [ "${'$'}word" = done ] && exit 0
 [ -d "${'$'}1" ] || exit 0
+# The camera's program ends together with the helper. Its device must be closed first.
+sleep 0.3
 echo > "${'$'}1/UDC"
 sleep 0.3
-for link in "${'$'}1"/configs/*/*; do [ -L "${'$'}link" ] && rm "${'$'}link"; done
+for link in "${'$'}1"/configs/*/* "${'$'}1"/functions/uvc.*/*/class/*/h "${'$'}1"/functions/uvc.*/streaming/header/h/m; do [ -L "${'$'}link" ] && rm "${'$'}link"; done
+for u in "${'$'}1"/functions/uvc.*; do rmdir "${'$'}u"/streaming/mjpeg/m/*p "${'$'}u"/streaming/mjpeg/m "${'$'}u"/*/header/h; done
 rmdir "${'$'}1"/configs/*/strings/* "${'$'}1"/configs/* "${'$'}1"/functions/* "${'$'}1"/strings/*
 [ -n "${'$'}2" ] || exit 0
 for i in 1 2 3 4 5; do

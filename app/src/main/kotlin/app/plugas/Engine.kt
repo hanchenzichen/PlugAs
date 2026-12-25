@@ -13,10 +13,12 @@ import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
 import app.plugas.core.ImageFile
 import app.plugas.core.LetGo
+import app.plugas.core.PictureSize
 import app.plugas.core.PlugError
 import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
+import app.plugas.core.Wire
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -41,6 +43,9 @@ object Engine : Link.Events {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "engine") }
     private lateinit var usb: UsbLink
+
+    /** What the computer sees of the phone's camera. */
+    val feed by lazy { Feed(app) { send(DeviceKind.WEBCAM, it) } }
     private lateinit var bluetooth: BluetoothLink
     private val observers = LinkedHashSet<() -> Unit>()
 
@@ -251,6 +256,7 @@ object Engine : Link.Events {
     private var trialLock: PowerManager.WakeLock? = null
 
     private fun finished() {
+        feed.ask(null)
         trialLock?.takeIf { it.isHeld }?.release()
         // Bluetooth that never found anyone has nothing to be asked about.
         justUsed = if (way == Way.USB || reached) current?.kinds.orEmpty() else emptySet()
@@ -317,6 +323,10 @@ object Engine : Link.Events {
 
     override fun onData(kind: DeviceKind, data: ByteArray) {
         main.post {
+            if (kind == DeviceKind.WEBCAM) {
+                feed.ask(PictureSize.parse(Wire.decodeText(data)))
+                return@post changed()
+            }
             serialText.append(serialDecoder.decode(data))
             if (serialText.length > SERIAL_LIMIT) serialText.delete(0, serialText.length - SERIAL_LIMIT)
             changed()

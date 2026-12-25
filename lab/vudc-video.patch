@@ -1,0 +1,104 @@
+Only for the test machine: teaches Linux's virtual USB controller (usbip-vudc) to carry the kind of
+transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: GPL-2.0-or-later, like the file it changes.
+
+--- a/drivers/usb/usbip/vudc.h
++++ b/drivers/usb/usbip/vudc.h
+@@ -107,6 +107,9 @@
+ 
+ 	unsigned pullup:1;
+ 	unsigned connected:1;
++	unsigned stopping:1;
++	/* Counts how often everything was thrown away. */
++	unsigned round;
+ 	unsigned desc_cached:1;
+ };
+ 
+--- a/drivers/usb/usbip/vudc_dev.c
++++ b/drivers/usb/usbip/vudc_dev.c
+@@ -94,8 +94,12 @@
+ 
+ 	udc->address = 0;
+ 
++	/* A camera hands each request back at once. Real controllers refuse that by now, or it never ends. */
++	udc->stopping = 1;
++	udc->round++;
+ 	for (i = 0; i < VIRTUAL_ENDPOINTS; i++)
+ 		nuke(udc, &udc->ep[i]);
++	udc->stopping = 0;
+ 
+ 	list_for_each_entry_safe(urb_p, tmp, &udc->urb_queue, urb_entry) {
+ 		list_del(&urb_p->urb_entry);
+@@ -321,6 +325,10 @@
+ 	udc = ep_to_vudc(ep);
+ 
+ 	spin_lock_irqsave(&udc->lock, flags);
++	if (udc->stopping) {
++		spin_unlock_irqrestore(&udc->lock, flags);
++		return -ESHUTDOWN;
++	}
+ 	_req->actual = 0;
+ 	_req->status = -EINPROGRESS;
+ 
+--- a/drivers/usb/usbip/vudc_transfer.c
++++ b/drivers/usb/usbip/vudc_transfer.c
+@@ -299,6 +299,45 @@
+ 	return sent;
+ }
+ 
++/* When the next transfer of this kind is due. The camera is the only device here that has any. */
++static unsigned long iso_next;
++
++/*
++ * One request is one packet. A packet for which the gadget has nothing goes out empty, as on a real bus.
++ * False if the computer let go meanwhile: then the urb is gone.
++ */
++static bool transfer_iso(struct vudc *udc, struct urb *urb, struct vep *ep)
++{
++	unsigned round = udc->round;
++	int i;
++
++	for (i = 0; i < urb->number_of_packets; i++) {
++		struct usb_iso_packet_descriptor *d = &urb->iso_frame_desc[i];
++		struct vrequest *req = list_first_entry_or_null(&ep->req_queue, struct vrequest, req_entry);
++
++		d->status = 0;
++		d->actual_length = 0;
++		if (!req)
++			continue;
++		if (req->req.length > d->length)
++			d->status = -EOVERFLOW;
++		d->actual_length = min(req->req.length, d->length);
++		if (usb_pipein(urb->pipe))
++			memcpy(urb->transfer_buffer + d->offset, req->req.buf, d->actual_length);
++		urb->actual_length += d->actual_length;
++		req->req.actual = d->actual_length;
++		req->req.status = 0;
++		list_del_init(&req->req_entry);
++		spin_unlock(&udc->lock);
++		usb_gadget_giveback_request(&ep->ep, &req->req);
++		spin_lock(&udc->lock);
++		if (udc->round != round)
++			return false;
++	}
++	urb->status = 0;
++	return true;
++}
++
+ static void v_timer(struct timer_list *t)
+ {
+ 	struct vudc *udc = timer_container_of(udc, t, tr_timer.timer);
+@@ -394,8 +433,12 @@
+ 		limit = total;
+ 		switch (ep->type) {
+ 		case USB_ENDPOINT_XFER_ISOC:
+-			/* TODO: support */
+-			urb->status = -EXDEV;
++			/* As many packets as fit into the time since the last one: eight to a millisecond. */
++			if (time_before(jiffies, iso_next))
++				continue;
++			iso_next = jiffies + max(1UL, msecs_to_jiffies(urb->number_of_packets / 8));
++			if (!transfer_iso(udc, urb, ep))
++				goto restart;
+ 			break;
+ 
+ 		case USB_ENDPOINT_XFER_INT:

@@ -22,6 +22,9 @@ object LabTest : HelperClient.Listener {
     val config = File("/config/usb_gadget")
     val states = LinkedBlockingQueue<String>()
     val serial = LinkedBlockingQueue<Byte>()
+    val wanted = LinkedBlockingQueue<String>()
+    /** What the computer wants to see right now. */
+    @Volatile var asked: String? = null
     val stalls = LinkedBlockingQueue<DeviceKind>()
     val trials = LinkedBlockingQueue<String>()
     @Volatile var last = ""
@@ -29,7 +32,7 @@ object LabTest : HelperClient.Listener {
     var client: HelperClient? = null
 
     override fun onState(state: String) { last = state; states.add(state) }
-    override fun onData(kind: DeviceKind, data: ByteArray) { data.forEach { serial.add(it) } }
+    override fun onData(kind: DeviceKind, data: ByteArray) { if (kind == DeviceKind.WEBCAM) Wire.decodeText(data).let { wanted.add(it); asked = it.ifEmpty { null } } else data.forEach { serial.add(it) } }
     override fun onStalled(kind: DeviceKind) { stalls.add(kind) }
     override fun onTrialOver(error: PlugException?) { trials.add(error?.toString() ?: "restored") }
     val ends = LinkedBlockingQueue<PlugException>()
@@ -38,9 +41,9 @@ object LabTest : HelperClient.Listener {
     override fun onClosed() {}
 
     lateinit var process: Process
-    fun start(away: Int = 600): HelperClient {
+    fun start(away: Int = 600, programs: String = System.getProperty("lab.programs")): HelperClient {
         process = ProcessBuilder("java", "-Dlab.away=$away", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
-            "app.plugas.lab.LabMainKt", state.path, media.path).start()
+            "app.plugas.lab.LabMainKt", state.path, media.path, programs).start()
         return HelperClient(process, this).also { it.connect(90); client = it }
     }
 
@@ -109,6 +112,12 @@ object LabTest : HelperClient.Listener {
         File(g1, "configs/b.1/strings/0x409").mkdirs()
         listOf("mass_storage.0", "midi.gs5", "ncm.0", "uac2.0", "uvc.0").forEach { File(g1, "functions/$it").mkdir() }
         java.nio.file.Files.createSymbolicLink(File(g1, "configs/b.1/f1").toPath(), File(g1, "functions/ncm.0").toPath())
+        val part = System.getProperty("lab.part")
+        if (part.startsWith("camera")) {
+            File(g1, "UDC").writeText("usbip-vudc.0\n")
+            CameraLab.run(part)
+            return end()
+        }
         File(g1, "UDC").writeText("dummy_udc.0\n")
         until("phone connected") { if (rd("/sys/class/udc/dummy_udc.0/state") == "configured") true else null }
         val before = picture("g1")

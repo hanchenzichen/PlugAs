@@ -96,6 +96,8 @@ enum class PlugError {
     BIND_FAILED,
     NODE_MISSING,
     NODE_STUCK,
+    NO_PROGRAM,
+    CAMERA_ENDED,
     RESTORE_INCOMPLETE,
     NO_SPACE,
 
@@ -140,6 +142,7 @@ object Wire {
 
     // Events
     const val EVENT_STATE = 120
+    /** Serial text, or for the camera the [PictureSize] that the computer wants; empty for none. */
     const val EVENT_DATA = 121
     const val EVENT_STALLED = 122
     const val EVENT_LOG = 123

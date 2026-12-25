@@ -558,6 +558,7 @@ class Store(private val prefs: SharedPreferences) {
     var askedCamera by flag("asked-camera")
     var sawResult by flag("saw-result")
     var scanEnter by flag("scan-enter", true)
+    var webcamFront by flag("webcam-front")
     var touchWide by flag("touch-wide", true)
 
     /** What was plugged in last, to offer it again with one tap. */

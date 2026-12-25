@@ -6,6 +6,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
 - `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app keeps the chosen one in `Store.layout`.
 - `core/scan/`: reads QR and bar codes from a grey picture. `ui/ScannerPanel.kt` feeds it from the camera.
+- The webcam: `cam/plugcam.c` (a small program without a C library, built by `tools/build-cam.sh`, packed as `libplugcam.so`) answers the computer and hands pictures to the kernel. `core/Webcam.kt` lays out the gadget and turns pictures, `RootHelper.Camera` runs the program, `Feed.kt` makes JPEGs or the "camera off" card, `ui/Lens.kt` is the phone's camera for both panels.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown, Chinese and English side by side.
 - `Link.kt`: the interface between the screens and a connection. `UsbLink` (root helper) and `BluetoothLink` (Android's `BluetoothHidDevice`) implement it; `Engine.way` says which one is in use. Panels send the bytes of a USB device whatever the way.
 - `core/Wireless.kt`: the one descriptor for Bluetooth, the translation of USB reports, and the `Outbox` that joins waiting movements.
@@ -41,12 +42,13 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Proven with drawn pictures only: `core/scan`. Run `lab/scan-pictures.py` and `lab/scan.sh` after changing it; a misread counts as a failure, a miss does not.
 - Proven in the lab too: what a Linux computer makes of the Bluetooth reports (through uhid). A touch screen in the same descriptor makes Linux drop the mouse and the gamepad, so it stays on USB.
 - Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
-- Only compiled: the camera in `ui/ScannerPanel.kt`.
-- From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, webcam and tethering screens.
+- Proven in the lab too (`LAB_PART=camera`, joined over usbip with `lab/vudc-video.patch`): pictures reach a Linux computer unchanged.
+- Tried only against a stand-in: `ui/Lens.kt`, the phone's camera itself.
+- From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, the settings pages for tethering and Android's own webcam.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (`LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.
