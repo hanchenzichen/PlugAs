@@ -17,7 +17,9 @@ import app.plugas.core.Category
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugRequest
 import app.plugas.core.ProbeResult
+import app.plugas.core.Room
 import app.plugas.core.ScanReport
+import app.plugas.core.Stage
 import app.plugas.core.Support
 import app.plugas.core.WirelessHid
 import java.io.File
@@ -63,7 +65,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         }
         // While USB is being switched everything stays in its place, only paler and out of reach.
         val idle = Engine.phase == Phase.IDLE
-        if (idle && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) add(left, crashCard(report), 12)
+        devices.usbCard(report)?.let { add(left, it, 12) }
+        if (idle && report.room == Room.OPEN && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) add(left, crashCard(report), 12)
         // It worked before and was refused now, so everything below would fail without a word.
         if (idle && Engine.root == Root.REFUSED) add(left, rootCard(), 12)
         val from = left.childCount
@@ -78,13 +81,14 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             if (host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) {
                 add(side, button(Texts.CHECK_TITLE, icon = R.drawable.ic_check_circle) { if (!Engine.isBusy) host.askCheck() }, 12)
             }
+            val open = report.room == Room.OPEN
             add(side, row(
-                button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.open(ComboScreen(host)) }.at(weighted()),
+                *(if (open) arrayOf(button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.open(ComboScreen(host)) }.at(weighted())) else emptyArray()),
                 button(Texts.RESULT, Kit.Look.PLAIN, R.drawable.ic_check_circle) { if (!Engine.isBusy) host.open(ResultScreen(host)) }.at(weighted()),
                 gap = 12,
             ), 12)
             // Whoever needs this is in a hurry, so it is not left to the diagnostics page alone.
-            add(side, button(Texts.RECOVER_SHORT, Kit.Look.PLAIN, R.drawable.ic_settings_backup_restore) { if (!Engine.isBusy) host.recover() }, 12)
+            if (open) add(side, button(Texts.RECOVER_SHORT, Kit.Look.PLAIN, R.drawable.ic_settings_backup_restore) { if (!Engine.isBusy) host.recover() }, 12)
             add(side, text(Texts.UNTESTED_SHORT, 12f, color.faint).apply { gravity = Gravity.CENTER }, 16)
         }
         for (i in from until left.childCount) left.getChildAt(i).alpha = if (idle) 1f else 0.35f
@@ -211,7 +215,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val tone = Tone.CONTROL
         val words = text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true)
         val kinds = devices.sorted(Category.CONTROL, report).map { round(it, report).at(weighted()) }
-        val content = column(words, row(*kinds.toTypedArray()).apply { gravity = Gravity.TOP }, gap = 16).pad(20, 18)
+        val ways = devices.ways(report, tone.ink, tone.deep) { refresh() }
+        val content = column(words, ways, row(*kinds.toTypedArray()).apply { gravity = Gravity.TOP }, gap = 14).pad(20, 18)
         FrameLayout(host).apply {
             background = pressable(tone.fill, ink = tone.ink)
             clipToOutline = true
@@ -246,6 +251,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val note = when {
             works.isNotEmpty() -> Texts.names(works)
             kinds.any { devices.verdict(it, report).support != Support.NO } -> Texts.PLANNED_SHORT
+            kinds.all { it.stage == Stage.PLANNED } && report.room == Room.UNTRIED -> Texts.PLANNED_SHORT
+            report.room == Room.UNTRIED -> Texts.UNTRIED_SHORT
             else -> Texts.NO_SHORT
         }
         column(

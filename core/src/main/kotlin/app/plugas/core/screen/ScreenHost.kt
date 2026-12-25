@@ -45,7 +45,7 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
         }
         thread(name = "screen-gate", isDaemon = true) {
             try {
-                p.inputStream.bufferedReader().forEachLine { if (it == READY) answer.offer(it) else log("screen as $who: ${it.take(300)}") }
+                p.inputStream.bufferedReader().forEachLine { if (it == READY) answer.offer(it) else if (!it.startsWith("\t")) log("screen as $who: ${it.take(300)}") }
             } catch (_: IOException) {
             }
             answer.offer("")

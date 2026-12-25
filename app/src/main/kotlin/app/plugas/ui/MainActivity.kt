@@ -403,6 +403,7 @@ class MainActivity : Activity() {
         if (Engine.phase == Phase.PLUGGED) {
             store.last = Engine.current
             store.way = Engine.way
+            if (Engine.way == Way.BLUETOOTH) store.air = true
             if (Engine.way == Way.BLUETOOTH && Engine.linkState == LinkState.CONNECTED) store.host = Engine.hostAddress
         }
         if (Engine.phase != Phase.PLUGGED) leaving?.dismiss()
@@ -421,6 +422,7 @@ class MainActivity : Activity() {
         val checked = Engine.checked
         if (error != null) {
             Engine.clearError()
+            if (error.code == PlugError.BLUETOOTH_REFUSED || error.code == PlugError.BLUETOOTH_BUSY) store.air = false
             message(Texts.APP, Texts.error(error.code) + "\n\n" + error.detail.take(300))
         } else if (checked != null) {
             Engine.checked = null
@@ -448,6 +450,12 @@ class MainActivity : Activity() {
             }
             mark + " " + Texts.step(it.step)
         }
+    }
+
+    /** The one place that lets USB be tried on a phone for the first time. */
+    fun askUsb() {
+        if (Engine.isBusy) return
+        ask(Texts.USB_TRY_TITLE, Texts.USB_TRY_BODY, null, Choice(Texts.USB_TRY_BUTTON) { Engine.scan(agreed = true) }, Choice(Texts.CANCEL))
     }
 
     fun askCheck() = ask(Texts.CHECK_TITLE, Texts.CHECK_BODY, null, Choice(Texts.CHECK_BUTTON) { check() }, Choice(Texts.CANCEL))
@@ -662,6 +670,21 @@ class Store(private val prefs: SharedPreferences) {
     fun tried(kind: DeviceKind): Boolean = prefs.getBoolean("tried-$kind", false)
 
     fun setTried(kind: DeviceKind) = prefs.edit().putBoolean("tried-$kind", true).apply()
+
+    /** Cable or Bluetooth for keyboard and the like, as picked on the start screen. */
+    var prefer: Way
+        get() = if (prefs.getString("prefer-way", "") == Way.BLUETOOTH.name) Way.BLUETOOTH else Way.USB
+        set(v) = prefs.edit().putString("prefer-way", v.name).apply()
+
+    /** Whether this phone could be a Bluetooth keyboard when it was last tried; null if it never was. */
+    var air: Boolean?
+        get() = if (prefs.contains("air")) prefs.getBoolean("air", false) else null
+        set(v) = prefs.edit().apply { if (v == null) remove("air") else putBoolean("air", v) }.apply()
+
+    /** How the second screen fills the phone's. */
+    var screenFit: ScreenFit
+        get() = ScreenFit.values().firstOrNull { it.name == prefs.getString("screen-fit", "") } ?: ScreenFit.WHOLE
+        set(v) = prefs.edit().putString("screen-fit", v.name).apply()
 
     /** How the devices in [last] were connected. */
     var way: Way

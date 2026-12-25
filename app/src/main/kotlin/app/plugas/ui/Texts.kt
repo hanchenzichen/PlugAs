@@ -23,10 +23,10 @@ object Texts {
 
     const val APP = "PlugAs"
     val UNTESTED get() = say(
-        "测试版，还没在真手机上测过。先用不重要的电脑和文件试。",
-        "Test version, not yet tried on a real phone. Use a computer and files that don't matter.",
+        "测试版，大部分还没在真手机上测过。先用不重要的电脑和文件试。",
+        "Test version, mostly not tried on real phones yet. Use a computer and files that don't matter.",
     )
-    val UNTESTED_SHORT get() = say("测试版，还没在真手机上测过", "Test version, not yet tried on a real phone")
+    val UNTESTED_SHORT get() = say("测试版，大部分还没在真手机上测过", "Test version, mostly not tried on real phones yet")
 
     // Words used in many places
     val BACK get() = say("返回", "Back")
@@ -75,19 +75,23 @@ object Texts {
 
     // What this phone can be
     fun readyCount(n: Int) = say("种现在就能用", if (n == 1) "kind works now" else "kinds work now")
-    fun otherCounts(system: Int, planned: Int, no: Int): String {
+    fun otherCounts(maybe: Int, system: Int, planned: Int, no: Int, untried: Boolean): String {
         val parts = ArrayList<String>()
+        if (maybe > 0) parts.add(say("$maybe 种可以试", "$maybe to try"))
         if (system > 0) parts.add(say("$system 种安卓自带", "$system built into Android"))
         if (planned > 0) parts.add(say("$planned 种还在做", "$planned in the works"))
-        if (no > 0) parts.add(say("$no 种用不了", "$no not possible"))
+        if (no > 0) parts.add(if (untried) say("$no 种待检测", "$no to check") else say("$no 种用不了", "$no not possible"))
         return if (parts.isEmpty()) "" else say("另有 ", "Also ") + parts.joinToString(say("，", ", "))
     }
     val SECTION_READY get() = say("能用", "Works")
+    val SECTION_MAYBE get() = say("可以试", "Worth a try")
     val SECTION_SYSTEM get() = say("安卓自带", "Built into Android")
     val SECTION_PLANNED get() = say("还在做", "In the works")
     val SECTION_NO get() = say("这台手机用不了", "Not on this phone")
+    val SECTION_UNTRIED get() = say("检测 USB 后才知道", "Check USB to find out")
     val PLANNED_SHORT get() = say("还在做", "In the works")
-    val NO_SHORT get() = say("这台手机用不了", "Not on this phone")
+    val NO_SHORT get() = say("用不了", "Not here")
+    val UNTRIED_SHORT get() = say("待检测", "Not checked")
     val EMPTY_READY get() = say(
         "没有检测到能用的，USB 没有动过。请把诊断报告发给开发者。",
         "Nothing usable was found, and USB is unchanged. Please send the diagnostic report.",
@@ -95,9 +99,33 @@ object Texts {
     val START get() = say("开始用", "Start")
     val RESCAN get() = say("重新检测", "Check again")
     fun cant(kind: DeviceKind) = say("${name(kind)}：用不了", "${name(kind)}: not possible")
-    fun cantBody(r: Reason) = if (r == Reason.OLD_ANDROID || r == Reason.NO_DIRECT) say("${reason(r)}。", "${reason(r)}.") else say(
-        "${reason(r)}。要换手机的内核才可能支持。",
-        "${reason(r)}. Only another kernel could change that.",
+    fun cantBody(r: Reason) = when (r) {
+        Reason.USB_ONE_ONLY -> say(
+            "这台手机的系统只容得下它自己那一个 USB 设备。硬加一个会被拒绝，再插线手机还可能重启，所以 PlugAs 不碰这台手机的 USB。\n\n副屏和蓝牙不受影响。",
+            "This phone's system has room for one USB device only, its own. A second one is refused, and the phone may then restart when a cable goes in. So PlugAs leaves its USB alone.\n\nThe second screen and Bluetooth are not affected.",
+        )
+        Reason.USB_RESTARTED -> USB_RESTARTED_BODY
+        Reason.OLD_ANDROID, Reason.NO_DIRECT, Reason.USB_UNTRIED -> say("${reason(r)}。", "${reason(r)}.")
+        else -> say("${reason(r)}，这是手机厂商定的，App 改不了。", "${reason(r)}. That is up to the maker, and no app can change it.")
+    }
+
+    // Before USB is touched for the first time
+    val USB_TRY_TITLE get() = say("检测 USB", "Check USB")
+    val USB_TRY_SHORT get() = say("U 盘、摄像头这些要先检测一次", "Needed once for the USB drive, the webcam and more")
+    val USB_TRY_BODY get() = say(
+        "先拔掉数据线。\n\nPlugAs 会试着在手机里加一个 USB 设备，马上再去掉。有些老手机不让加，检测完要重启一次才能再插线。",
+        "Pull the cable first.\n\nPlugAs adds a USB device to the phone for a moment. Some older phones refuse, and then have to be restarted before a cable goes in again.",
+    )
+    val USB_TRY_BUTTON get() = say("线拔了，检测", "Cable is out, check")
+    val USB_AGAIN get() = say("再试一次", "Try again")
+    val USB_RESTART_TITLE get() = say("先别插数据线", "Don't connect a cable yet")
+    val USB_RESTART_BODY get() = say(
+        "先重启一次手机。这台手机不让加 USB 设备，被拒绝后再插线，手机可能会自己重启。以后不会再试。",
+        "Restart the phone first. It refused a USB device, and after that a cable may make it restart by itself. This won't be tried again.",
+    )
+    val USB_RESTARTED_BODY get() = say(
+        "上次用过 USB 之后，手机自己重启了，所以 USB 先停用。副屏和蓝牙照常能用。",
+        "The phone restarted by itself after USB was used, so USB is off for now. The second screen and Bluetooth still work.",
     )
     fun planned(kind: DeviceKind) = say("${name(kind)}：还没做好", "${name(kind)}: not ready yet")
     val PLANNED_BODY get() = say("这台手机的内核支持，之后的版本会补上。", "This phone's kernel can do it. A later version will use it.")
@@ -115,23 +143,28 @@ object Texts {
     val COMBO_OK get() = say("可以一起用", "These go together")
 
     // Cable or Bluetooth
-    fun wayTitle(kind: DeviceKind) = say("${name(kind)}：怎么连？", "${name(kind)}: cable or Bluetooth?")
-    val WAY_BODY get() = say("USB 最快；蓝牙不用线，还能连平板、电视和手机。", "The cable is fastest. Bluetooth also reaches tablets, TVs and phones.")
     val WAY_USB get() = say("USB 线", "USB cable")
     val WAY_BLUETOOTH get() = say("蓝牙", "Bluetooth")
     val OVER_BLUETOOTH get() = say("走蓝牙", "Over Bluetooth")
+    val BT_UNTRIED get() = say("走蓝牙，还没试过", "Over Bluetooth, not tried yet")
+    val BT_FAILED get() = say("走蓝牙，上次没开起来", "Over Bluetooth, didn't start last time")
     val BT_FREE_TITLE get() = say("没有 root 也能用", "No root needed")
     val BT_PERMISSION_TITLE get() = say("需要蓝牙权限", "Bluetooth permission")
     val BT_PERMISSION_BODY get() = say(
         "系统叫它“附近的设备”。只用来让别的设备找到这部手机，不搜索、不定位。",
         "Android calls it “Nearby devices”. It only lets others find this phone: no searching, no location.",
     )
-    fun radio(r: Radio) = when (r) {
+    /** [tried] is true if it worked before, false if it was refused, null if nobody has tried. */
+    fun radio(r: Radio, tried: Boolean?) = when (r) {
         Radio.UNKNOWN -> say("蓝牙键鼠：还没检查", "Bluetooth keyboard: not checked yet")
         Radio.NONE -> say("这台设备没有蓝牙", "This device has no Bluetooth")
         Radio.OFF -> say("蓝牙键鼠：蓝牙没开，打开后才能检查", "Bluetooth keyboard: Bluetooth is off, so there is no telling")
         Radio.CLOSED -> say("蓝牙键鼠：厂商没有开放", "Bluetooth keyboard: left out by the maker")
-        Radio.OPEN -> say("蓝牙键鼠：这台手机开放了，不用 root", "Bluetooth keyboard: possible here, without root")
+        Radio.OPEN -> when (tried) {
+            true -> say("蓝牙键鼠：能用，不用 root", "Bluetooth keyboard: works, without root")
+            false -> say("蓝牙键鼠：上次系统没让用", "Bluetooth keyboard: refused last time")
+            null -> say("蓝牙键鼠：系统里有，还没试过", "Bluetooth keyboard: the phone has it, not tried yet")
+        }
     }
     val BT_WAITING get() = say("选一台设备", "Pick a device")
     val BT_CALLING get() = say("正在连接", "Connecting")
@@ -380,7 +413,28 @@ object Texts {
     val SCREEN_STEP_KEYS_NOTE get() = say("两边都要打开 Wi-Fi，不用连同一个", "Wi-Fi on at both ends, any network or none")
     fun screenStepPick(phone: String) = if (phone.isEmpty()) say("在列表里点这部手机", "Pick this phone in the list") else say("在列表里点“$phone”", "Pick “$phone” in the list")
     val SCREEN_STEP_AGREE get() = say("回到手机上点允许", "Agree on the phone")
-    val SCREEN_EXTEND get() = say("想当第二块屏，连上后在电脑上按 Win + P，选“扩展”。", "For a screen of its own, press Win + P on the computer once connected and pick Extend.")
+    val SCREEN_MODES get() = say("扩展还是镜像？", "Extend or mirror?")
+    val SCREEN_MODES_BODY get() = say("连上后，在电脑上按 Win + P 选。这个由电脑决定，手机上改不了。", "Once connected, press Win + P on the computer. It is up to the computer, not to the phone.")
+    val SCREEN_MODE_LIST get() = listOf(
+        say("扩展", "Extend") to say("手机是第二块屏，窗口可以拖过来", "The phone is a second screen, and windows can be dragged over"),
+        say("复制", "Duplicate") to say("就是镜像，手机和电脑显示一样的", "A mirror: both show the same"),
+        say("仅第二屏幕", "Second screen only") to say("只有手机亮，电脑屏幕关掉", "Only the phone, the computer's own screen is off"),
+        say("仅电脑屏幕", "PC screen only") to say("手机上先不显示", "Nothing on the phone for now"),
+    )
+    val SCREEN_UPRIGHT get() = say(
+        "想竖着用：在电脑的“显示设置”里选中这块屏，把方向改成“纵向”，手机竖着拿就行。这一条还没在真机上试过。",
+        "Upright: in the computer's display settings pick this screen and set its orientation to portrait, then hold the phone upright. Not tried on a real phone yet.",
+    )
+    fun screenFit(f: ScreenFit) = when (f) {
+        ScreenFit.WHOLE -> say("完整", "Whole")
+        ScreenFit.STRETCH -> say("拉伸", "Stretch")
+        ScreenFit.CROP -> say("铺满", "Fill")
+    }
+    fun screenFitSaid(f: ScreenFit) = when (f) {
+        ScreenFit.WHOLE -> say("完整显示，两边可能有黑边", "All of it, maybe with black bars")
+        ScreenFit.STRETCH -> say("拉伸铺满，画面会稍微变形", "Stretched to the edges, slightly out of shape")
+        ScreenFit.CROP -> say("放大铺满，边上会裁掉一点", "Enlarged to the edges, a little is cut off")
+    }
     val SCREEN_HELP get() = say("电脑上找不到？", "Not in the list?")
     val SCREEN_HELP_BODY get() = say(
         "先确认电脑的 Wi-Fi 开着。还找不到，就换一种方式让电脑找。\n\n列表里有却连不上，多半是电脑的显卡或无线网卡不支持无线显示。",
@@ -512,7 +566,9 @@ object Texts {
         Reason.DRIVER_MISSING -> say("系统内核里没有这个驱动", "The kernel lacks this driver")
         Reason.HID_SLOTS_FULL -> say("4 个键鼠类名额被别的程序占满了", "Other programs use all 4 input slots")
         Reason.PROBE_CRASHED -> say("上次检测它时手机重启了，已跳过", "The phone restarted while testing it, so it is skipped")
-        Reason.GADGET_REFUSED -> say("手机厂商的内核不让新建 USB 设备", "The maker's kernel refuses new USB devices")
+        Reason.USB_UNTRIED -> say("还没检测 USB", "USB not checked yet")
+        Reason.USB_ONE_ONLY -> say("这台手机的 USB 用不了", "USB can't be used on this phone")
+        Reason.USB_RESTARTED -> say("USB 先停用了", "USB is off for now")
         Reason.NO_DIRECT -> say("这台设备没有 Wi-Fi 直连", "This device has no Wi-Fi Direct")
         Reason.OLD_ANDROID -> say("要安卓 13 以上", "Takes Android 13 or newer")
         Reason.PROBE_FAILED -> say("检测时内核报错，不确定能不能用", "The kernel reported an error, so it may not work")
@@ -555,9 +611,14 @@ object Texts {
         PlugError.BLUETOOTH_DENIED -> say("没有蓝牙权限。请在系统设置里允许 PlugAs 使用“附近的设备”。", "Bluetooth isn't allowed. Let PlugAs use “Nearby devices” in the settings.")
         PlugError.BLUETOOTH_CLOSED -> say("这台手机没有开放蓝牙键鼠功能，是厂商去掉的。可以改用 USB 线。", "The maker of this phone left out Bluetooth keyboards. Use the USB cable instead.")
         PlugError.BLUETOOTH_BUSY -> say(
-            "蓝牙键鼠功能被占用了。同时只能有一个 App 用它，先关掉别的键鼠 App，再把蓝牙关开一次。",
-            "Something else is using this. Only one app at a time can be a Bluetooth keyboard. Close the others, then turn Bluetooth off and on.",
+            "系统说另一个 App 正在当蓝牙键鼠。先关掉它，再把蓝牙关开一次。",
+            "The system says that another app is a Bluetooth keyboard now. Close it, then turn Bluetooth off and on.",
         )
+        PlugError.BLUETOOTH_REFUSED -> say(
+            "系统没让这台手机当蓝牙键鼠，试了 3 次，原因还不清楚。\n\n把蓝牙关掉再打开，再试一次。还不行就把诊断报告发来。",
+            "The system didn't let this phone be a Bluetooth keyboard, three times in a row. The reason isn't known yet.\n\nTurn Bluetooth off and on and try again. If that doesn't help, please send the diagnostic report.",
+        )
+        PlugError.USB_CLOSED -> say("USB 没有动过。这台手机还不能用 USB。", "USB is unchanged. It can't be used on this phone yet.")
         PlugError.BLUETOOTH_LOST -> say("蓝牙断了：蓝牙被关掉，或者别的 App 接手了。", "Bluetooth ended: it was turned off, or another app took over.")
         PlugError.WIFI_OFF -> say("Wi-Fi 没有打开。打开就行，不用连上网络。", "Wi-Fi is off. It only has to be on, not connected.")
         PlugError.WIFI_DENIED -> say("没有“附近的设备”权限。请在系统设置里允许 PlugAs 使用。", "“Nearby devices” isn't allowed. Let PlugAs use it in the settings.")

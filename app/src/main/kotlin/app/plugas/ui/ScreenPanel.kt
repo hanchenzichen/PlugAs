@@ -15,6 +15,9 @@ import app.plugas.Engine
 import app.plugas.LinkState
 import app.plugas.R
 
+/** What to do where the computer's picture has another shape than the phone. */
+enum class ScreenFit { WHOLE, STRETCH, CROP }
+
 /** The computer's second screen: how to connect, the question whether to let a computer in, then its picture. */
 class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     override val view = FrameLayout(host)
@@ -70,7 +73,7 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
                     gap = 12,
                 ).pad(16, 14).apply { background = shape(color.card, 24) }
             }.toTypedArray(),
-            text(Texts.SCREEN_EXTEND, 14f, color.faint).pad(4, 4),
+            button(Texts.SCREEN_MODES, Kit.Look.PLAIN, R.drawable.ic_layers) { explainModes(host) },
             button(Texts.SCREEN_HELP, Kit.Look.PLAIN) {
                 host.ask(
                     Texts.SCREEN_HELP, Texts.SCREEN_HELP_BODY, null,
@@ -131,15 +134,45 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         view.post { fit() }
     }
 
-    /** As large as it can be without cutting anything off or stretching it. */
+    /** The next of the three ways to fill the screen. */
+    fun nextFit(): ScreenFit {
+        val all = ScreenFit.values()
+        return all[(host.store.screenFit.ordinal + 1) % all.size].also {
+            host.store.screenFit = it
+            fit()
+        }
+    }
+
     private fun fit() {
         val surface = picture ?: return
         val (w, h) = size
         if (view.width == 0 || view.height == 0) return
-        val byWidth = view.width.toLong() * h <= view.height.toLong() * w
+        val how = host.store.screenFit
+        // Whole: as large as it can be without cutting anything off. Cropped: just large enough to leave nothing black.
+        val byWidth = (view.width.toLong() * h <= view.height.toLong() * w) == (how == ScreenFit.WHOLE)
         val wide = if (byWidth) view.width else (view.height.toLong() * w / h).toInt()
         val high = if (byWidth) (view.width.toLong() * h / w).toInt() else view.height
+        if (how == ScreenFit.STRETCH) return resize(surface, view.width, view.height)
+        resize(surface, wide, high)
+    }
+
+    private fun resize(surface: SurfaceView, wide: Int, high: Int) {
         if (surface.layoutParams.width == wide && surface.layoutParams.height == high) return
         surface.layoutParams = FrameLayout.LayoutParams(wide, high, Gravity.CENTER)
+    }
+
+    companion object {
+        /** The computer decides this, so it is a list to read and not one to tap. */
+        fun explainModes(host: MainActivity) = with(host.kit) {
+            host.ask(
+                Texts.SCREEN_MODES, Texts.SCREEN_MODES_BODY,
+                column(
+                    *Texts.SCREEN_MODE_LIST.map { (name, what) -> column(text(name, 16f, bold = true), text(what, 14f, color.faint), gap = 1) }.toTypedArray(),
+                    text(Texts.SCREEN_UPRIGHT, 13f, color.faint),
+                    gap = 12,
+                ),
+                Choice(Texts.CLOSE),
+            )
+        }
     }
 }

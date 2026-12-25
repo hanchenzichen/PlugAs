@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas
 
+import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -18,7 +19,7 @@ import kotlin.concurrent.thread
  * Shows the computer's pictures and plays its sound, both at once and not at the time written on them:
  * on a second screen, late is worse than uneven. What the phone can't keep up with is left out.
  *
- * The phone's decoder itself was only tried against a stand-in.
+ * Worked on one real phone (Android 13) with a Windows computer. The delay was not measured.
  */
 @SinceApi(33)
 class ScreenPlayer(private val log: (String) -> Unit) {
@@ -73,6 +74,10 @@ class ScreenPlayer(private val log: (String) -> Unit) {
         running = false
         if (shown > 0) log("$shown pictures shown, $skipped left out, decoder ${nanos / shown / 1000} us")
         endCodec()
+        blind?.release()
+        blindTexture?.release()
+        blind = null
+        blindTexture = null
         track?.let {
             track = null
             runCatching { it.pause() }
@@ -82,19 +87,33 @@ class ScreenPlayer(private val log: (String) -> Unit) {
     }
 
     /** Where to show it, or null when that goes away. Nothing draws there any more once this returns. */
-    fun show(where: Surface?) = synchronized(lock) {
-        endCodec()
+    fun show(where: Surface?): Unit = synchronized(lock) {
         surface = where
+        val c = codec ?: return
+        try {
+            // The decoder goes on out of sight, or it would need a whole picture again, and until then all is black.
+            c.setOutputSurface(where ?: nowhere())
+            if (where == null) return
+        } catch (e: RuntimeException) {
+            // Some decoders can't change over. Then it starts anew.
+            log("decoder: other surface refused, $e")
+            endCodec()
+        }
     }
+
+    /** Takes pictures and shows none. */
+    private fun nowhere(): Surface = blind ?: Surface(SurfaceTexture(false).also { blindTexture = it }).also { blind = it }
+    private var blind: Surface? = null
+    private var blindTexture: SurfaceTexture? = null
 
     /** False if the decoder can only go on with a picture that needs no other one. */
     fun picture(data: ByteArray, micros: Long, key: Boolean): Boolean = synchronized(lock) {
         val to = surface
-        // Out of sight. Asking for pictures then would only cost the computer something.
-        if (!running || broken || to == null) return true
+        // Out of sight before the first picture. Asking for one then would only cost the computer something.
+        if (!running || broken || to == null && codec == null) return true
         if (codec == null && !key) return false
         try {
-            val c = codec ?: begin(to)
+            val c = codec ?: begin(checkNotNull(to))
             val i = c.dequeueInputBuffer(PATIENCE_US)
             val buffer = if (i >= 0) c.getInputBuffer(i) else null
             if (buffer == null || buffer.capacity() < data.size) {
@@ -171,7 +190,7 @@ class ScreenPlayer(private val log: (String) -> Unit) {
                     }
                     i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> tellSize(c.outputFormat)
                     held >= 0 -> {
-                        c.releaseOutputBuffer(held, true)
+                        c.releaseOutputBuffer(held, synchronized(lock) { surface != null })
                         held = -1
                     }
                 }

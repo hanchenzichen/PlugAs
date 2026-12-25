@@ -8,7 +8,7 @@ import java.io.File
 fun main(args: Array<String>) {
     RootHelper(
         System.`in`, System.out,
-        Paths(state = File(args[0]), media = File(args[1]), programs = File(args[2]), screenGate = listOf(System.getProperty("lab.gate", "/nowhere"))),
+        Paths(state = File(args[0]), media = File(args[1]), programs = File(args[2]), symbols = File(System.getProperty("lab.symbols", "/proc/kallsyms")), screenGate = listOf(System.getProperty("lab.gate", "/nowhere"))),
         property = { if (it == "sys.usb.state") "mtp,adb" else "" },
         awaySeconds = Integer.getInteger("lab.away", 600),
     ).serve()

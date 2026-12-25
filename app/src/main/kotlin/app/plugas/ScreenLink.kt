@@ -36,7 +36,7 @@ class ScreenGuest(val name: String, val network: String, val address: String, va
  * internet and without the Wi-Fi at home. A computer comes in after Android's own question on this phone,
  * and is only listened to after ours. Then the root helper opens the wire, see `ScreenHost`.
  *
- * Android's side of it was only tried against a stand-in: this needs a real phone and a real computer.
+ * Worked on one real phone (Android 13) with a Windows computer.
  */
 @SinceApi(33)
 @SuppressLint("MissingPermission") // The activity asks first, and a refusal is caught in [asking].

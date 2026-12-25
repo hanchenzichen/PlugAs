@@ -9,6 +9,7 @@ dir=$1; mkdir -p "$dir"
 source=$(realpath "${2:-$(ls /usr/src/linux-source-*/linux-source-*.tar.* | tail -1)}"); cd "$dir"
 tar xf "$source" --strip-components=1
 patch -p1 < "$here/vudc-video.patch"
+patch -p1 < "$here/one-gadget.patch"
 make defconfig
 on=(USB_GADGET USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_ACM USB_CONFIGFS_NCM USB_CONFIGFS_ECM
   USB_CONFIGFS_EEM USB_CONFIGFS_RNDIS USB_CONFIGFS_MASS_STORAGE USB_CONFIGFS_F_FS USB_CONFIGFS_F_UAC1 USB_CONFIGFS_F_UAC2

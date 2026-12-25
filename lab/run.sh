@@ -5,6 +5,7 @@
 # Usage: lab/run.sh <bzImage from lab/build-kernel.sh>...   Several kernels run two at a time (LAB_JOBS=2).
 #        LAB_PART=wireless lab/run.sh ...                   Only what goes over Bluetooth.
 #        LAB_PART=camera lab/run.sh ...                     Only the camera, which "all" leaves out. cameraone and cameratwo are its halves.
+#        LAB_PART=room lab/run.sh ...                       A phone whose kernel holds only one gadget. It has to restart at the end.
 #        LAB_PART=protection lab/run.sh ...                 Only what docs/PROTECTION.md lists.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab
@@ -19,7 +20,7 @@ java -cp "$cache/kotlinc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdli
 machine() {
   timeout "${LAB_SECONDS:-600}" qemu-system-x86_64 -M q35 -cpu max -accel kvm -accel tcg,thread=multi -smp 2 -m 3G -nographic -no-reboot -kernel "$1" \
     -virtfs local,path=/,mount_tag=root,security_model=none,readonly=on,multidevs=remap \
-    -append "console=ttyS0 quiet loglevel=${LAB_LOG:-4} root=root rootfstype=9p rootflags=trans=virtio,version=9p2000.L,ro,msize=512000,cache=loose ro init=$root/lab/init.sh panic=-1 labpart=${LAB_PART:-all} labcp=$out:$cache/kotlin-stdlib-1.9.25.jar" \
+    -append "console=ttyS0 quiet loglevel=${LAB_LOG:-4} root=root rootfstype=9p rootflags=trans=virtio,version=9p2000.L,ro,msize=512000,cache=loose ro init=$root/lab/init.sh panic=-1 labpart=${LAB_PART:-all}$([ "${LAB_PART:-}" = room ] && echo " libcomposite.one_gadget=1 oops=panic") labcp=$out:$cache/kotlin-stdlib-1.9.25.jar" \
     < /dev/null | stdbuf -oL tr -d '\r' > "$2" || true
 }
 
@@ -35,5 +36,7 @@ for kernel in "$@"; do
   n=$((n + 1)); echo "== $kernel"
   grep -aE '^(PASS|FAIL|LAB|    )' "$root/build/lab-${LAB_PART:-all}-$n.log" || true
   grep -aq 'LAB: ALL PASSED' "$root/build/lab-${LAB_PART:-all}-$n.log" || bad=1
+  # Otherwise that kernel is not like those phones, and what passed says nothing.
+  if [ "${LAB_PART:-}" = room ]; then grep -aqE 'Kernel panic - not syncing: Fatal' "$root/build/lab-room-$n.log" && echo 'LAB: and it restarted, as those phones do' || bad=1; fi
 done
 exit $bad

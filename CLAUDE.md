@@ -5,6 +5,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 ## Layout
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
 - `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app keeps the chosen one in `Store.layout`.
+- `core/Room.kt`: whether this phone has room for a gadget of ours at all. Read it before touching `Scanner` or `GadgetController`.
 - `core/scan/`: reads QR and bar codes from a grey picture. `ui/ScannerPanel.kt` feeds it from the camera.
 - The webcam: `native/plugcam.c` (a small program without a C library, built by `tools/build-native.sh`, packed as `libplugcam.so`) answers the computer and hands pictures to the kernel. `core/Webcam.kt` lays out the gadget and turns pictures, `RootHelper.Camera` runs the program, `Feed.kt` makes JPEGs or the "camera off" card, `ui/Lens.kt` is the phone's camera for both panels.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown, Chinese and English side by side.
@@ -32,6 +33,8 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
 9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
 
+15. Never create a gadget on a phone before `Scanner.room()` is OPEN or the user has agreed to a try, and never again after a refusal: kernels before Android counted its gadgets keep a broken pointer after a refusal and crash at the next cable. This happened on a real phone (Linux 4.19).
+
 10. The Bluetooth descriptor never changes for a paired device: the other end remembers it. A change means everyone has to pair again, so say so in the release notes.
 11. Never search for Bluetooth devices and never confirm a pairing. No Bluetooth address or name goes into the diagnostic report.
 
@@ -48,13 +51,14 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
 - Proven in the lab too (`LAB_PART=camera`, joined over usbip with `lab/vudc-video.patch`): pictures reach a Linux computer unchanged.
 - Proven with `lab/screen.sh`: the second screen from the root helper on, against a played computer in a network namespace. Not Windows.
-- Tried only against a stand-in: `ScreenLink.kt`, `ScreenPlayer.kt`, `ui/ScreenPanel.kt`. Never run at all: `WfdGate.kt`, which needs Android's own Wi-Fi.
+- Worked on one real phone (Android 13, Linux 4.19) with a Windows computer: the second screen, picture and sound, with `WfdGate` as root. Delay not measured. On the same phone Bluetooth registration was refused, reason unknown.
+- Proven in the lab too (`LAB_PART=room`, kernel with `lab/one-gadget.patch`): the crash of phones that hold one gadget, and that nothing of ours leads to it.
 - Tried only against a stand-in: `ui/Lens.kt`, the phone's camera itself.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, the settings pages for tethering and Android's own webcam.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists, `LAB_PART=room` for phones that hold one gadget only) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

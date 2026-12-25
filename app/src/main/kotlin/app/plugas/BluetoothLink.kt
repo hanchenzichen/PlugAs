@@ -41,6 +41,8 @@ enum class Radio {
 
     /** The phone maker left this part of Android out. */
     CLOSED,
+
+    /** Android has it. Whether it also lets us in shows only when it is used. */
     OPEN,
 }
 
@@ -53,7 +55,8 @@ data class Host(val address: String, val name: String, val type: Type) {
  * Bluetooth, through the part of Android that is made for this since version 9; no root needed. It
  * never searches and never agrees to pair: the other end looks for the phone, and both people confirm.
  *
- * Only compiled so far. The virtual machine has no Bluetooth of Android's, so this needs real phones.
+ * The virtual machine has no Bluetooth of Android's, so this needs real phones. On the first one, with
+ * Android 13, registering was refused, and the reason is not known yet.
  */
 @SuppressLint("MissingPermission") // The activity asks first, and a refusal is caught in [guarded].
 class BluetoothLink(private val app: Context, private val events: Link.Events) : Link {
@@ -138,16 +141,12 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
         try {
             val s = open(adapter) ?: throw PlugException(PlugError.BLUETOOTH_CLOSED, "no HID device service")
             service = s
-            val ready = CompletableFuture<Boolean>()
-            registered = ready
             kinds = request.kinds
             outbox.clear()
             // From here on a computer that knows the phone may connect by itself.
             active = true
             val sdp = BluetoothHidDeviceAppSdpSettings("PlugAs", "Keyboard and mouse", "PlugAs", BluetoothHidDevice.SUBCLASS1_COMBO, WirelessHid.DESCRIPTOR)
-            if (!s.registerApp(sdp, null, null, callbacks, callback) || !within(ready, SERVICE_SECONDS, false)) {
-                throw PlugException(PlugError.BLUETOOTH_BUSY, "registration refused")
-            }
+            register(s, sdp)
             sender = thread(name = "bluetooth-send", isDaemon = true) { pump() }
         } catch (e: SecurityException) {
             close()
@@ -156,6 +155,26 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
             close()
             throw e
         }
+    }
+
+    /** Android keeps a place that was asked for and not granted, so it is given back before the next try. */
+    private fun register(s: BluetoothHidDevice, sdp: BluetoothHidDeviceAppSdpSettings) {
+        val said = ArrayList<String>()
+        for (attempt in 1..REGISTER_TRIES) {
+            if (attempt > 1) {
+                val back = s.unregisterApp()
+                said.add("given back: $back")
+                Thread.sleep(REGISTER_PAUSE_MS * (attempt - 1))
+            }
+            val ready = CompletableFuture<Boolean>()
+            registered = ready
+            if (!s.registerApp(sdp, null, null, callbacks, callback)) said.add("$attempt: refused at once")
+            else if (within(ready, SERVICE_SECONDS, false)) {
+                if (attempt > 1) events.onLog("bluetooth: took $attempt tries, ${said.joinToString()}")
+                return
+            } else said.add("$attempt: no answer")
+        }
+        throw PlugException(PlugError.BLUETOOTH_REFUSED, said.joinToString())
     }
 
     /** Calls a device that this phone is paired with. The answer comes as a state. */
@@ -239,8 +258,12 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, isRegistered: Boolean) {
-            // The first answer is the one that plugging in waits for.
-            if (registered?.complete(isRegistered) == true) return
+            val waiting = registered?.takeUnless { it.isDone }
+            if (waiting != null) {
+                // Plugging in waits for a yes. A no may still belong to the last time.
+                if (isRegistered) waiting.complete(true) else events.onLog("bluetooth: not registered")
+                return
+            }
             // Bluetooth was switched off, or another app took over.
             if (!isRegistered && active) lost()
         }
@@ -332,6 +355,8 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
 
     private companion object {
         const val SERVICE_SECONDS = 4L
+        const val REGISTER_TRIES = 3
+        const val REGISTER_PAUSE_MS = 600L
 
         /** As often as a common USB mouse reports. */
         const val PACE_MS = 8L

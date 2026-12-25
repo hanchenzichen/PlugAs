@@ -1,0 +1,72 @@
+--- a/drivers/usb/gadget/configfs.c
++++ b/drivers/usb/gadget/configfs.c
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ #include <linux/configfs.h>
++#include <linux/version.h>
+ #include <linux/module.h>
+ #include <linux/slab.h>
+ #include <linux/device.h>
+@@ -1854,6 +1855,9 @@
+ 	spin_unlock_irqrestore(&gi->spinlock, flags);
+ }
+ 
++static bool one_gadget;
++static struct work_struct one_report;
++
+ static int configfs_composite_setup(struct usb_gadget *gadget,
+ 		const struct usb_ctrlrequest *ctrl)
+ {
+@@ -1874,6 +1878,8 @@
+ 		return 0;
+ 	}
+ 
++	if (one_gadget)
++		schedule_work(&one_report);
+ 	ret = composite_setup(gadget, ctrl);
+ 	spin_unlock_irqrestore(&gi->spinlock, flags);
+ 	return ret;
+@@ -1985,6 +1991,32 @@
+ 	.match_existing_only = 1,
+ };
+ 
++/*
++ * For PlugAs' test machine only: what Android added to kernels before it counted its gadgets, as phones
++ * with Linux 4.19 still have it. All share one name, and one pointer that a refusal leaves broken.
++ */
++module_param(one_gadget, bool, 0444);
++static struct class *one_class;
++static struct device *one_device;
++
++static void one_work(struct work_struct *work)
++{
++	kobject_uevent(&one_device->kobj, KOBJ_CHANGE);
++}
++static struct work_struct one_report = __WORK_INITIALIZER(one_report, one_work);
++
++static int one_create(void)
++{
++	if (!one_class)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
++		one_class = class_create("one_usb");
++#else
++		one_class = class_create(THIS_MODULE, "one_usb");
++#endif
++	one_device = device_create(one_class, NULL, MKDEV(0, 0), NULL, "android0");
++	return PTR_ERR_OR_ZERO(one_device);
++}
++
+ static struct config_group *gadgets_make(
+ 		struct config_group *group,
+ 		const char *name)
+@@ -2046,6 +2078,10 @@
+ 	if (!gi->composite.gadget_driver.function)
+ 		goto out_free_driver_name;
+ 
++	if (one_gadget && one_create()) {
++		kfree(gi);
++		return ERR_PTR(-ENOMEM);
++	}
+ 	return &gi->group;
+ 
+ out_free_driver_name:

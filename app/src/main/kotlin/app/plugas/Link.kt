@@ -60,7 +60,11 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
     Link, HelperClient.Listener {
     @Volatile private var client: HelperClient? = null
 
-    fun scan(): ScanReport = connected().scan()
+    /** Looks only, unless the user has [agreed] that a USB device is made for a try. */
+    fun scan(agreed: Boolean): ScanReport = connected().scan(agreed)
+
+    /** What Android's Bluetooth wrote about refusing us. Null without root, which is not asked for just for this. */
+    fun whyBluetooth(): String? = client?.whyBluetooth()
 
     fun images(): List<ImageFile> = connected().images()
 

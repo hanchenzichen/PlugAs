@@ -14,6 +14,7 @@ import app.plugas.R
 import app.plugas.Way
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
+import app.plugas.core.Room
 import app.plugas.core.Redact
 
 /** A report the user can read in full before sharing it, plus the way out when USB misbehaves. */
@@ -34,15 +35,14 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
         ScrollView(host).apply {
             addView(column(
                 header(Texts.DIAGNOSE) { host.goBack() },
-                card(
+                *(if (Engine.report?.room?.let { it != Room.OPEN } == true) emptyArray() else arrayOf(card(
                     text(Texts.RECOVER_TITLE, 18f, bold = true),
                     text(Texts.RECOVER_BODY, 14f, color.faint),
                     button(Texts.RECOVER_BUTTON, Kit.Look.MAIN, R.drawable.ic_settings_backup_restore) {
                         host.recover()
                     },
                     gap = 10,
-                ),
-                checkButton,
+                ), checkButton)),
                 card(
                     text(Texts.REPORT_TITLE, 18f, bold = true),
                     text(Texts.REPORT_BODY, 14f, color.faint),
@@ -85,7 +85,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
     private fun report(): String = buildString {
         appendLine("PlugAs ${host.version}")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.VERSION.CODENAME}, patch ${Build.VERSION.SECURITY_PATCH})")
-        appendLine("bluetooth: ${Engine.radio}")
+        appendLine("bluetooth: ${Engine.radio}, " + when (host.store.air) { true -> "worked"; false -> "refused last time"; null -> "never tried" })
         appendLine("root: ${Engine.root} ${Engine.rootDetail}".trim())
         if (host.store.lastCheck.isNotEmpty()) appendLine(Redact.report(host.store.lastCheck))
         if (host.store.lastDelay.isNotEmpty()) appendLine(host.store.lastDelay)
@@ -103,6 +103,8 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
             }
             appendLine("drivers " + r.probes.entries.joinToString(" ") { "${it.key}=${it.value}" })
             for ((k, v) in r.probeErrors) appendLine("  $k: $v")
+            appendLine("room ${r.room}" + if (r.restartFirst) ", restart first" else "")
+            if (r.lastWords.isNotEmpty()) appendLine("--- the kernel's last words\n${Redact.report(r.lastWords)}\n---")
             if (r.lastFailure.isNotEmpty()) appendLine("phone restarted while plugged as ${r.lastFailure}")
         }
         appendLine("second screen: " + (Engine.screen?.let { "up to ${it.player.best}" } ?: "not possible"))

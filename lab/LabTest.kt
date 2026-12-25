@@ -41,10 +41,14 @@ object LabTest : HelperClient.Listener {
     override fun onClosed() {}
 
     lateinit var process: Process
-    fun start(away: Int = 600, programs: String = System.getProperty("lab.programs")): HelperClient {
-        process = ProcessBuilder("java", "-Dlab.away=$away", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
+    fun start(away: Int = 600, programs: String = System.getProperty("lab.programs"), symbols: String = "/proc/kallsyms"): HelperClient {
+        process = ProcessBuilder("java", "-Dlab.away=$away", "-Dlab.symbols=$symbols", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
             "app.plugas.lab.LabMainKt", state.path, media.path, programs).start()
-        return HelperClient(process, this).also { it.connect(90); client = it }
+        return HelperClient(process, this).also {
+            it.connect(90); client = it
+            // Once is enough: what it found is noted. This is the user saying yes.
+            if (System.getProperty("lab.part") != "room" && !File(state, "room").exists()) it.scan(agreed = true)
+        }
     }
 
     fun check(name: String, block: () -> Unit) {
@@ -122,6 +126,7 @@ object LabTest : HelperClient.Listener {
         until("phone connected") { if (rd("/sys/class/udc/dummy_udc.0/state") == "configured") true else null }
         val before = picture("g1")
 
+        if (System.getProperty("lab.part") == "room") return RoomLab.run(before)
         if (System.getProperty("lab.part") == "protection") { ProtectionLab.run(before); return end() }
         WirelessLab.run()
         if (System.getProperty("lab.part") == "wireless") return end()
@@ -327,7 +332,7 @@ object LabTest : HelperClient.Listener {
         }
         check("the kernel refuses our gadget: the phone's own one comes straight back") {
             val paths = Paths(state = File(work, "state2"), media = media); val journal = Journal(paths.state)
-            val direct = GadgetController(paths, journal, Scanner(paths, journal) { println("    $it") }, { "" }, RootHelper.Companion::run,
+            val direct = GadgetController(paths, journal, Scanner(paths, journal) { l -> println("    $l") }.apply { scan(agreed = true) }, { "" }, RootHelper.Companion::run,
                 // The one moment between building and switching: break the gadget on purpose.
                 { ours, system, udc -> File(ours, "configs/c.1/hid.keyboard").delete(); Watchdog.start(ours, system, udc) }, { println("    $it") })
             try { direct.plug(PlugRequest(setOf(DeviceKind.KEYBOARD))); expect(false) { "was accepted" } }
@@ -431,6 +436,6 @@ object LabTest : HelperClient.Listener {
         c.close()
         end()
     }
-    private fun end() = println(if (failed == 0) "LAB: ALL PASSED" else "LAB: $failed FAILED")
+    fun end() = println(if (failed == 0) "LAB: ALL PASSED" else "LAB: $failed FAILED")
     private fun ry() = 0
 }

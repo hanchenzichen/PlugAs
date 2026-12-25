@@ -15,7 +15,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 </p>
 <p><img src="docs/pictures/en-board.png" width="620" alt="Turned sideways it is a full computer keyboard"></p>
 
-> **This is a test version: none of the code has been tested on a real phone yet.**
+> **This is a test version: apart from the second screen, which worked on one real phone, nothing has been tested on a real phone yet.**
 > The core has only run against Linux kernels in a virtual machine, and the screens have only been drawn on a computer. That is where the pictures above come from, with sample data. Try it with a computer and files that don't matter first.
 
 ## What it is good for
@@ -41,11 +41,11 @@ There are no ads and no account. The app has no internet permission and sends no
 For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and a cable that carries data. The kernel has to play along too; the app finds that out for you. For Bluetooth alone, Android 9 or later is enough, and you can skip steps 2 and 3.
 
 1. **Install:** there is no release yet. Open the latest successful build on the [Actions](../../actions) page and download `plugas-debug-apk` at the bottom (GitHub asks you to sign in), or build it yourself as described below. These packages are signed differently every time, so uninstall the old one before you install a new one.
-2. **Look:** open the app and allow root. It tells you what this phone can be, and why not where it can't.
+2. **Look:** open the app and allow root. For USB, pull the cable and tap “Check USB” once. It tells you what this phone can be, and why not where it can't.
 3. **Check:** connect the computer and tap “Self-check”. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
 4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Keep it”.
 5. **As a second screen:** this takes Android 13 or later, root, and Wi-Fi in the computer. Tap Second screen under Media and follow the three steps on the phone.
-6. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
+6. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, with Bluetooth chosen above them. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
@@ -63,7 +63,7 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
-| Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; no touch from the phone yet, and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, sound in unit tests only, the phone's Wi-Fi and Windows not tried | Untested |
+| Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; no touch from the phone yet, and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 
@@ -76,6 +76,7 @@ Several can be plugged in together, up to four of the first five. The app is in 
 ## Why it is hard to lose your USB
 
 - Your phone's own USB setup (usually called g1) is only disconnected and connected again. Nothing inside it is changed.
+- Some older phones (Linux 4.19 or so) have room for one USB device only, and adding one makes them restart. PlugAs asks the kernel first and leaves such a phone alone. Where it can't tell, it asks you, and after one refusal it never tries again.
 - A new device is built completely before the switch. If the switch fails, the app goes back.
 - The first use of each kind of device is a 30-second trial. Writable USB drives are the exception, because pulling one halfway through a write would damage files.
 - If the app exits, crashes or is killed, its helper gives USB back at once. If the helper is killed too, a watchdog takes over.

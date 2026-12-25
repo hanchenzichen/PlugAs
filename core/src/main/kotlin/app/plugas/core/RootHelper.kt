@@ -32,7 +32,7 @@ class RootHelper(
     private val input = DataInputStream(input.buffered())
     private val output = DataOutputStream(output.buffered())
     private val journal = Journal(paths.state)
-    private val scanner = Scanner(paths, journal, ::log)
+    private val scanner = Scanner(paths, journal, property, ::log)
     private val controller = GadgetController(
         paths, journal, scanner,
         controllerHint = { property("sys.usb.controller") },
@@ -49,7 +49,7 @@ class RootHelper(
     /** Held while USB is being switched, because a trial can end while a request is being answered. */
     private val switching = Any()
 
-    /** When the trial ends, by [clock]; null if the device stays. */
+    /** When the trial ends, by [uptime]; null if the device stays. */
     @Volatile private var trialEnd: Long? = null
 
     @Volatile private var hostReady = false
@@ -81,6 +81,7 @@ class RootHelper(
             output.write(Wire.MAGIC.toByteArray(Charsets.US_ASCII))
             output.flush()
         }
+        scanner.lookBack()
         thread(name = "usb-state", isDaemon = true) { watchState() }
         try {
             while (true) handle(Wire.read(input))
@@ -121,7 +122,8 @@ class RootHelper(
         Wire.SCAN -> {
             // An earlier session may have ended badly. The first thing to do then is to heal USB.
             if (controller.hasLeftovers()) controller.recover()
-            Wire.encode(scanner.scan().copy(facts = facts()))
+            val report = scanner.scan(agreed = Wire.reader(frame.body).readBoolean())
+            Wire.encode(report.copy(facts = facts() + report.facts))
         }
         Wire.PLUG -> {
             plug(Wire.decodePlug(frame.body))
@@ -162,6 +164,7 @@ class RootHelper(
             screen.close()
             ByteArray(0)
         }
+        Wire.WHY_BLUETOOTH -> Wire.text(whyBluetooth())
         Wire.LIST_IMAGES -> Wire.encodeImages(Images.find(paths))
         Wire.CREATE_IMAGE -> Wire.reader(frame.body).run {
             Wire.encodeImages(listOf(Images.create(paths, readUTF(), readLong(), exec)))
@@ -180,14 +183,14 @@ class RootHelper(
                 channels[kind] = if (kind == DeviceKind.WEBCAM) Camera(node, controller.streamingInterface()) else Channel(kind, node)
             }
         }
-        trialEnd = if (request.trialSeconds > 0) clock() + request.trialSeconds * 1000L else null
+        trialEnd = if (request.trialSeconds > 0) uptime() + request.trialSeconds * 1000L else null
     }
 
     private fun endTrial() {
         val failure = synchronized(switching) {
             val end = trialEnd ?: return
             // Kept or unplugged by hand at the last moment.
-            if (clock() < end || controller.plugged == null) return
+            if (uptime() < end || controller.plugged == null) return
             trialEnd = null
             try {
                 unplug()
@@ -210,6 +213,17 @@ class RootHelper(
             answer.poll(2, TimeUnit.SECONDS)?.let { out[name] = it.lines().first().take(100) }
         }
         return out
+    }
+
+    /** What Android's Bluetooth wrote about refusing a keyboard. Only its own lines on that are asked for. */
+    private fun whyBluetooth(): String {
+        val allowed = "bluetooth.profile.hid.device.enabled"
+        val lines = try {
+            exec(listOf("logcat", "-d", "-v", "brief", "-t", "3000", "-s") + BLUETOOTH_TAGS.map { "$it:D" }).lines()
+        } catch (e: IOException) {
+            listOf("logcat: ${e.message}")
+        }
+        return ("$allowed=${property(allowed)}\n" + lines.filter { ": " in it }.takeLast(40).joinToString("\n") { it.take(200) }).take(8000)
     }
 
     /**
@@ -296,7 +310,7 @@ class RootHelper(
         try {
             controller.unplug(keepGadget = stuck.isNotEmpty())
         } catch (e: PlugException) {
-            failedAt = clock()
+            failedAt = uptime()
             throw e
         }
         if (wasDisk) runCatching { exec(listOf("sync")) }
@@ -305,7 +319,9 @@ class RootHelper(
     /** Waits until the computer has written nothing for a moment, for whoever pulls the drive too early. */
     private fun settle(image: File) {
         for (attempt in 0 until 75) {
-            if (System.currentTimeMillis() - image.lastModified() !in 0 until QUIET_MILLIS) return
+            // The file first: a write in between would otherwise seem to come from the future, and not from just now.
+            val written = image.lastModified()
+            if (System.currentTimeMillis() - written >= QUIET_MILLIS) return
             if (attempt == 0) log("the computer is still writing, waiting")
             Thread.sleep(200)
         }
@@ -335,11 +351,11 @@ class RootHelper(
         return state
     }
 
-    /** Since when the cable has been out after a computer was there, by [clock]; 0 if it isn't. */
+    /** Since when the cable has been out after a computer was there, by [uptime]; 0 if it isn't. */
     private var awaySince = 0L
     private var everReady = false
 
-    /** When the phone's own USB last failed to come back, by [clock]; 0 if it didn't. */
+    /** When the phone's own USB last failed to come back, by [uptime]; 0 if it didn't. */
     @Volatile private var failedAt = 0L
 
     /** Gives the phone its USB back when nobody would do it: the port was taken away, or nobody came back. */
@@ -352,15 +368,15 @@ class RootHelper(
         }
         // Whoever unplugged has been told. From then on it is tried again quietly until it works.
         val again = failedAt != 0L
-        if (again && clock() - failedAt < RETRY_MILLIS) return
+        if (again && uptime() - failedAt < RETRY_MILLIS) return
         everReady = everReady || state == READY
-        awaySince = if (!everReady || state != AWAY) 0 else if (awaySince == 0L) clock() else awaySince
+        awaySince = if (!everReady || state != AWAY) 0 else if (awaySince == 0L) uptime() else awaySince
         val why = when {
             again -> PlugError.RESTORED_LATE
             !controller.holdsPort() -> PlugError.TAKEN_OVER
             // Without its program the camera keeps everything from the computer, the other devices too.
             synchronized(channels) { channels.values.any { it is Camera && it.gaveUp } } -> PlugError.CAMERA_ENDED
-            awaySince != 0L && clock() - awaySince >= awaySeconds * 1000L -> PlugError.LEFT_ALONE
+            awaySince != 0L && uptime() - awaySince >= awaySeconds * 1000L -> PlugError.LEFT_ALONE
             else -> return
         }
         val outcome = synchronized(switching) {
@@ -668,10 +684,6 @@ class RootHelper(
         private const val RETRY_MILLIS = 5000L
         private const val QUIET_MILLIS = 1500L
 
-        /** Milliseconds since the phone started. Unlike Java's clock it goes on while the phone sleeps. */
-        private fun clock(): Long = GadgetFs.read(File("/proc/uptime")).substringBefore(' ').toDoubleOrNull()
-            ?.let { (it * 1000).toLong() } ?: (System.nanoTime() / 1_000_000)
-
         private const val USB_STATE = "sys.usb.state"
         private const val CHECK_SECONDS = 12
 
@@ -680,6 +692,9 @@ class RootHelper(
         private val FACTS = listOf(
             "ro.board.platform", "sys.usb.controller", "sys.usb.config", USB_STATE, "persist.sys.usb.config",
             "init.svc.vendor.usb-gadget-hal", "ro.usb.uvc.enabled",
+        )
+        private val BLUETOOTH_TAGS = listOf(
+            "HidDeviceService", "BluetoothHidDevice", "HidDeviceNativeInterface", "BluetoothHidDeviceServiceJni", "bt_btif_hd", "bt_bta_hd", "bt_hidd",
         )
         private const val QUEUE = 5000
         private const val REPEAT_MILLIS = 400L

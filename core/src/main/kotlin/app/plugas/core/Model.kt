@@ -42,6 +42,12 @@ data class ScanReport(
     val lastFailure: String,
     /** A few settings of the phone that explain USB trouble. Nothing in here identifies the phone. */
     val facts: Map<String, String> = emptyMap(),
+    /** Whether PlugAs may use USB on this phone at all. */
+    val room: Room = Room.OPEN,
+    /** The phone has to be restarted before a cable goes in, see [Room]. */
+    val restartFirst: Boolean = false,
+    /** Why the kernel stopped last time, if the phone kept it. */
+    val lastWords: String = "",
 )
 
 /**
@@ -88,6 +94,9 @@ enum class PlugError {
     ALREADY_PLUGGED,
     NOT_PLUGGED,
     BAD_REQUEST,
+
+    /** Nothing may be done with this phone's USB, see [Room]. */
+    USB_CLOSED,
     BAD_IMAGE,
     CD_SIZE,
     IMAGE_IN_USE,
@@ -114,6 +123,9 @@ enum class PlugError {
     BLUETOOTH_DENIED,
     BLUETOOTH_CLOSED,
     BLUETOOTH_BUSY,
+
+    /** Android said no, or nothing at all, and did not say why. */
+    BLUETOOTH_REFUSED,
     BLUETOOTH_LOST,
 
     /** For the second screen: the phone's Wi-Fi is off, isn't allowed, serves another Wi-Fi Direct network, or refuses. */
@@ -153,6 +165,7 @@ object Wire {
     const val SCREEN_JOIN = 13
     const val SCREEN_LEAVE = 14
     const val SCREEN_CLOSE = 15
+    const val WHY_BLUETOOTH = 16
 
     // Replies
     const val OK = 100
@@ -229,6 +242,9 @@ object Wire {
         writeInt(r.hidInUse)
         writeUTF(r.lastFailure)
         list(r.facts.entries) { writeUTF(it.key); writeUTF(it.value) }
+        writeUTF(r.room.name)
+        writeBoolean(r.restartFirst)
+        writeUTF(r.lastWords)
     }
 
     fun decodeScan(body: ByteArray): ScanReport = reader(body).run {
@@ -243,6 +259,9 @@ object Wire {
             hidInUse = readInt(),
             lastFailure = readUTF(),
             facts = list { readUTF() to readUTF() }.toMap(),
+            room = Room.valueOf(readUTF()),
+            restartFirst = readBoolean(),
+            lastWords = readUTF(),
         )
     }
 

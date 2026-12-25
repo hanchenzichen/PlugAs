@@ -46,6 +46,8 @@ class GadgetController(
     fun plug(request: PlugRequest): Plugged {
         if (plugged != null) throw PlugException(PlugError.ALREADY_PLUGGED, plugged.toString())
         if (!paths.gadgets.isDirectory) throw PlugException(PlugError.NO_CONFIGFS, paths.gadgets.path)
+        val room = scanner.room()
+        if (room != Room.OPEN) throw PlugException(PlugError.USB_CLOSED, "$room")
         if (request.kinds.isEmpty() || request.kinds.any { it !in DeviceKind.pluggable }) {
             throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
         }
@@ -131,6 +133,8 @@ class GadgetController(
     /** Clears up what an earlier session left behind and reconnects the phone's own gadget. */
     fun recover(): Boolean {
         if (plugged != null) return true
+        // Nothing of ours was ever in there, and there it is better not to touch anything.
+        if (scanner.room().let { it == Room.SINGLE || it == Room.REFUSED }) throw PlugException(PlugError.USB_CLOSED, "recover")
         if (!hasLeftovers() && systemConnected()) return true
         val gadgets = scanner.readGadgets()
         val controller = pickController(gadgets) ?: return false

@@ -140,10 +140,11 @@ object Engine : ScreenLink.Events {
 
     val log: String get() = synchronized(logLines) { logLines.joinToString("\n") }
 
-    fun scan() {
+    /** Finds out what this phone can do. It only looks, unless the user has [agreed] that USB is tried. */
+    fun scan(agreed: Boolean = false) {
         if (isBusy || phase == Phase.PLUGGED) return
         phase = Phase.SCANNING
-        run({ usb.scan() }) { result ->
+        run({ usb.scan(agreed) }) { result ->
             report = result ?: report
             phase = Phase.IDLE
         }
@@ -168,7 +169,13 @@ object Engine : ScreenLink.Events {
         serialDecoder = Utf8Stream()
         stalled = false
         guest = null
-        run({ link.plug(request) }) { ok ->
+        run({
+            try {
+                link.plug(request)
+            } catch (e: PlugException) {
+                throw if (e.code == PlugError.BLUETOOTH_REFUSED) explained(e) else e
+            }
+        }) { ok ->
             if (by == Way.BLUETOOTH && ok != null) radio = Radio.OPEN
             if (ok != null) {
                 current = request
@@ -181,6 +188,17 @@ object Engine : ScreenLink.Events {
                 phase = Phase.IDLE
             }
         }
+    }
+
+    /** Android gives an app no reason. With root its own log may have one. */
+    private fun explained(e: PlugException): PlugException {
+        val why = try {
+            usb.whyBluetooth()
+        } catch (x: Exception) {
+            "$x"
+        } ?: return e
+        for (line in why.lines()) onLog("bluetooth log: $line")
+        return if ("another app is registered" in why) PlugException(PlugError.BLUETOOTH_BUSY, e.detail, e) else e
     }
 
     fun unplug() {

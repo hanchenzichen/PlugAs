@@ -71,7 +71,11 @@ class HelperClient(private val process: Process, private val listener: Listener)
         }
     }
 
-    fun scan(): ScanReport = Wire.decodeScan(call(Wire.SCAN, ByteArray(0), 60))
+    /** Looks only, unless the user has [agreed] that a USB device is made for a try. */
+    fun scan(agreed: Boolean = false): ScanReport = Wire.decodeScan(call(Wire.SCAN, Wire.body { writeBoolean(agreed) }, 60))
+
+    /** What Android's Bluetooth itself wrote about refusing us. */
+    fun whyBluetooth(): String = Wire.decodeText(call(Wire.WHY_BLUETOOTH, ByteArray(0), 20))
 
     fun plug(request: PlugRequest) {
         call(Wire.PLUG, Wire.encode(request), 60)

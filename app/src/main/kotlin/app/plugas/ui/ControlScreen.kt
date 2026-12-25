@@ -50,6 +50,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     /** The computer's picture has the whole screen. What is above it otherwise comes and goes with a tap. */
     private var stage = false
+    private var staged = false
     private val hideBar = Runnable { showBar(false) }
     private var bar: View? = null
 
@@ -81,7 +82,9 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         stage = direct && Engine.linkState == LinkState.CONNECTED
         if (direct) {
             host.fill(stage)
-            host.turn(if (stage) true else null)
+            // Only once: from then on it stays as the user turns it.
+            if (stage != staged) host.turn(if (stage) true else null)
+            staged = stage
         }
         if (stage) return openStage(content)
         root.addView(with(kit) {
@@ -92,10 +95,15 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private fun openStage(content: View) {
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        content.setOnClickListener { showBar(bar?.visibility != View.VISIBLE) }
+        newBar()
+    }
+
+    private fun newBar() {
+        bar?.let { root.removeView(it) }
         val over = with(kit) { column(top(), trial(), stalled()).apply { setBackgroundColor(color.background and 0x00FFFFFF or 0xE6000000.toInt()) } }
         root.addView(over, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bar = over
-        content.setOnClickListener { showBar(bar?.visibility != View.VISIBLE) }
         showBar(true)
     }
 
@@ -120,8 +128,22 @@ class ControlScreen(host: MainActivity) : Screen(host) {
             host.turn(now.screenWidthDp <= now.screenHeightDp)
         }
         val out = button(if (wireless || direct) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
-        if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), turn, out, gap = 8).pad(Kit.EDGE, 2)
-        else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
+        if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), *fit(), turn, out, gap = 8).pad(Kit.EDGE, 2)
+        else column(row(title.at(weighted()), *fit(), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
+    }
+
+    /** Only over the second screen: how the picture fills this one, and what the computer shows on it. */
+    private fun fit(): Array<View> = if (!stage) emptyArray() else arrayOf(
+        kit.iconButton(R.drawable.ic_aspect_ratio, Texts.TOUCH_SHAPE) {
+            (panels[active] as? ScreenPanel)?.nextFit()?.let { said(Texts.screenFitSaid(it)) }
+        },
+        kit.iconButton(R.drawable.ic_layers, Texts.SCREEN_MODES) { ScreenPanel.explainModes(host) },
+    )
+
+    /** Takes the place of the state for as long as the bar is there. */
+    private fun said(words: String) {
+        status.text = words
+        showBar(true)
     }
 
     private fun trial(): View = with(kit) {
@@ -195,6 +217,11 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     override fun onResize() {
         for (p in panels.values) p.onResize()
+        // The picture stays in its place: taken out and put back, it would stay black until the computer sends a whole one.
+        if (stage && direct && Engine.linkState == LinkState.CONNECTED) {
+            newBar()
+            return refresh()
+        }
         open(active)
         refresh()
     }

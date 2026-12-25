@@ -131,7 +131,7 @@ class CoreTest {
         assertEquals(Reason.HID_SLOTS_FULL, Compatibility.verdict(DeviceKind.KEYBOARD, r).reason)
         assertEquals(Support.YES, Compatibility.verdict(DeviceKind.WEBCAM, r).support)
         assertEquals(Verdict(Support.UNKNOWN, Reason.PROBE_CRASHED, "acm"), Compatibility.verdict(DeviceKind.SERIAL, r))
-        assertEquals(Reason.GADGET_REFUSED, Compatibility.verdict(DeviceKind.MIDI, r).reason)
+        assertEquals(Reason.USB_ONE_ONLY, Compatibility.verdict(DeviceKind.MIDI, r).reason)
         assertEquals(Reason.DRIVER_MISSING, Compatibility.verdict(DeviceKind.PRINTER, r).reason)
     }
 

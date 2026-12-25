@@ -83,7 +83,11 @@ enum class Reason {
     DRIVER_MISSING,
     HID_SLOTS_FULL,
     PROBE_CRASHED,
-    GADGET_REFUSED,
+
+    /** See [Room]: nobody has agreed to a try yet, there is no second place, or the phone restarted. */
+    USB_UNTRIED,
+    USB_ONE_ONLY,
+    USB_RESTARTED,
     PROBE_FAILED,
     NO_DIRECT,
     OLD_ANDROID,
@@ -108,13 +112,23 @@ object Compatibility {
     fun verdict(kind: DeviceKind, report: ScanReport): Verdict {
         if (!report.configFs) return Verdict(Support.NO, Reason.NO_CONFIGFS)
         if (report.controllers.isEmpty()) return Verdict(Support.NO, Reason.NO_CONTROLLER)
+        // Android's own way of sharing the network doesn't need a gadget of ours.
+        if (kind.stage != Stage.SYSTEM) when (report.room) {
+            Room.OPEN -> Unit
+            Room.UNTRIED -> return Verdict(Support.NO, Reason.USB_UNTRIED)
+            Room.SINGLE, Room.REFUSED -> return Verdict(Support.NO, Reason.USB_ONE_ONLY)
+            Room.RESTARTED -> return Verdict(Support.NO, Reason.USB_RESTARTED)
+        } else if (report.room != Room.OPEN) {
+            val there = report.gadgets.flatMap { it.functions }.map { it.substringBefore('.') }
+            return Verdict(Support.YES, Reason.NONE, kind.functions.firstOrNull { it in there })
+        }
         var best = Verdict(Support.NO, Reason.DRIVER_MISSING)
         for (f in kind.functions) {
             when (report.probes[f]) {
                 ProbeResult.OK, ProbeResult.PRESENT -> return Verdict(Support.YES, Reason.NONE, f)
                 ProbeResult.SLOTS_FULL -> best = Verdict(Support.NO, Reason.HID_SLOTS_FULL, f)
                 ProbeResult.CRASHED -> best = Verdict(Support.UNKNOWN, Reason.PROBE_CRASHED, f)
-                ProbeResult.REFUSED -> best = Verdict(Support.NO, Reason.GADGET_REFUSED, f)
+                ProbeResult.REFUSED -> best = Verdict(Support.NO, Reason.USB_ONE_ONLY, f)
                 ProbeResult.FAILED ->
                     if (best.support == Support.NO) best = Verdict(Support.UNKNOWN, Reason.PROBE_FAILED, f)
                 ProbeResult.MISSING, null -> Unit
