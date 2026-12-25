@@ -23,7 +23,12 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
         setTextIsSelectable(true)
     }
 
-    private val checkButton = kit.button(Texts.CHECK_BUTTON) { host.check() }
+    private val checkButton = kit.button(Texts.CHECK_TITLE, Kit.Look.PLAIN, R.drawable.ic_check_circle) { host.askCheck() }
+
+    private val showButton: View = kit.button(Texts.REPORT_SHOW, Kit.Look.PLAIN) {
+        body.visibility = View.VISIBLE
+        hideButton()
+    }
 
     override val view: View = with(kit) {
         ScrollView(host).apply {
@@ -37,12 +42,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
                     },
                     gap = 10,
                 ),
-                card(
-                    text(Texts.CHECK_TITLE, 18f, bold = true),
-                    text(Texts.CHECK_BODY, 14f, color.faint),
-                    checkButton,
-                    gap = 10,
-                ),
+                checkButton,
                 card(
                     text(Texts.REPORT_TITLE, 18f, bold = true),
                     text(Texts.REPORT_BODY, 14f, color.faint),
@@ -51,7 +51,11 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
                         button(Texts.COPY, icon = R.drawable.ic_content_copy) { copy() }.at(weighted()),
                         gap = 10,
                     ),
-                    body.pad(14, 12).apply { background = shape(color.inset, 16) },
+                    showButton,
+                    body.pad(14, 12).apply {
+                        background = shape(color.inset, 16)
+                        visibility = View.GONE
+                    },
                     gap = 10,
                 ),
                 space(24),
@@ -60,6 +64,10 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
             isVerticalScrollBarEnabled = false
             pad(Kit.EDGE, 12)
         }
+    }
+
+    private fun hideButton() {
+        showButton.visibility = View.GONE
     }
 
     override fun refresh() {

@@ -32,12 +32,14 @@ object LabTest : HelperClient.Listener {
     override fun onData(kind: DeviceKind, data: ByteArray) { data.forEach { serial.add(it) } }
     override fun onStalled(kind: DeviceKind) { stalls.add(kind) }
     override fun onTrialOver(error: PlugException?) { trials.add(error?.toString() ?: "restored") }
+    val ends = LinkedBlockingQueue<PlugException>()
+    override fun onEnded(why: PlugException) { ends.add(why) }
     override fun onLog(line: String) = println("    log: $line")
     override fun onClosed() {}
 
     lateinit var process: Process
-    fun start(): HelperClient {
-        process = ProcessBuilder("java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
+    fun start(away: Int = 600): HelperClient {
+        process = ProcessBuilder("java", "-Dlab.away=$away", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
             "app.plugas.lab.LabMainKt", state.path, media.path).start()
         return HelperClient(process, this).also { it.connect(90); client = it }
     }
@@ -111,6 +113,7 @@ object LabTest : HelperClient.Listener {
         until("phone connected") { if (rd("/sys/class/udc/dummy_udc.0/state") == "configured") true else null }
         val before = picture("g1")
 
+        if (System.getProperty("lab.part") == "protection") { ProtectionLab.run(before); return end() }
         WirelessLab.run()
         if (System.getProperty("lab.part") == "wireless") return end()
 
@@ -407,6 +410,7 @@ object LabTest : HelperClient.Listener {
             until("restored") { if (udc("g1") == "dummy_udc.0" && clean()) true else null }
             Thread.sleep(1000); expect(picture("g1") == before) { "g1 changed" }
         }
+        ProtectionLab.run(before)
         check("leftovers of a dead session are cleared") {
             File(config, "g1/UDC").writeText("\n"); File(config, "plugas/functions/hid.keyboard").mkdirs(); File(config, "plugas/configs/c.1").mkdirs()
             c = start(); c.scan(); expect(udc("g1") == "dummy_udc.0" && clean()) { "not restored" }

@@ -10,6 +10,7 @@ fun main(args: Array<String>) {
         System.`in`, System.out,
         Paths(state = File(args[0]), media = File(args[1])),
         property = { if (it == "sys.usb.state") "mtp,adb" else "" },
+        awaySeconds = Integer.getInteger("lab.away", 600),
     ).serve()
     System.exit(0)
 }

@@ -74,8 +74,10 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             for (k in devices.sorted(open, report)) add(side, devices.row(k, report), 10)
         }
         lastUsed(side, report)
-        if (host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) add(side, checkCard(), 12)
         with(kit) {
+            if (host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) {
+                add(side, button(Texts.CHECK_TITLE, icon = R.drawable.ic_check_circle) { if (!Engine.isBusy) host.askCheck() }, 12)
+            }
             add(side, row(
                 button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.show(ComboScreen(host)) }.at(weighted()),
                 button(Texts.RESULT, Kit.Look.PLAIN, R.drawable.ic_check_circle) { if (!Engine.isBusy) host.show(ResultScreen(host)) }.at(weighted()),
@@ -111,19 +113,19 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             else -> null
         }
         val words = if (waiting != null) text(waiting, 19f, WHITE, bold = true)
-        else column(text(Texts.NOW_NORMAL, 21f, WHITE, bold = true), text(if (devices.wireless(DeviceKind.KEYBOARD)) Texts.NOW_NORMAL_AIR else Texts.NOW_NORMAL_HINT, 14f, 0xFFC6CCD8.toInt()), gap = 4)
+        else text(Texts.NOW_NORMAL, 19f, WHITE, bold = true)
         val sign = if (waiting != null) ProgressBar(host).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(YELLOW)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
-        } else CableView(host, WHITE, YELLOW, YELLOW).at(LinearLayout.LayoutParams(dp(80), dp(48)))
-        row(words.at(weighted()), sign, gap = 12).pad(22, 22).apply {
+        } else CableView(host, WHITE, YELLOW, YELLOW).at(LinearLayout.LayoutParams(dp(64), dp(38)))
+        row(words.at(weighted()), sign, gap = 12).pad(22, 14).apply {
             background = shape(color.block)
-            minimumHeight = dp(100)
+            minimumHeight = dp(72)
         }
     }
 
     private fun introduction() = with(kit) {
-        column(text(Texts.TAGLINE, 24f, bold = true), text(Texts.INTRO, 15f, color.faint), gap = 8).pad(4, 6)
+        text(Texts.TAGLINE, 24f, bold = true).pad(4, 6)
     }
 
     private fun rootCard() = with(kit) {
@@ -148,7 +150,6 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val last = host.store.last?.takeIf { host.store.way == Way.BLUETOOTH }
         add(left, card(
             row(icon(R.drawable.ic_bluetooth, color.onSoft, 26), text(Texts.BT_FREE_TITLE, 20f, bold = true).at(weighted()), gap = 10),
-            text(Texts.BT_FREE_BODY, 14f, color.faint),
             row(*kinds.map { k ->
                 column(
                     chip(iconOf(k), Tone.of(k).fill, Tone.of(k).ink, if (host.resources.configuration.screenWidthDp < 360) 44 else 52),
@@ -164,32 +165,17 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (last != null) lastUsed(left, null)
     }
 
-    /** Before the check nothing is known about this phone, so this only says what the app is about. */
+    /** Before the check nothing is known about this phone, so this only shows what the app is about. */
     private fun preview() = with(kit) {
-        add(left, heading(Texts.CAN_BE), 22)
-        for (c in Category.values()) {
+        for (part in Category.values().toList().chunked(3)) add(left, row(*part.map { c ->
             val tone = Tone.of(c)
-            add(left, row(
-                chip(iconOf(c), tone.fill, tone.ink, 44),
-                column(
-                    text(Texts.name(c), 16f, bold = true),
-                    text(Texts.names(DeviceKind.values().filter { it.category == c }), 13f, color.faint),
-                    gap = 1,
-                ).at(weighted()),
-                gap = 14,
-            ), 10)
-        }
-        add(left, text(Texts.WHY_ROOT, 13f, color.faint).pad(4, 0), 20)
-        add(left, text(Texts.UNTESTED, 13f, color.faint).pad(4, 0), 10)
-    }
-
-    private fun checkCard() = with(kit) {
-        card(
-            text(Texts.CHECK_TITLE, 18f, bold = true),
-            text(Texts.CHECK_BODY, 14f, color.faint),
-            button(Texts.CHECK_BUTTON) { host.check() },
-            gap = 10,
-        )
+            column(icon(iconOf(c), tone.ink, 26), text(Texts.name(c), 15f, tone.ink, bold = true), gap = 6).pad(14, 14).apply {
+                background = pressable(tone.fill, 22, tone.ink)
+                val names = Texts.names(DeviceKind.values().filter { it.category == c })
+                tappable(Texts.name(c) + ", " + names) { host.message(Texts.name(c), names) }
+            }.at(weighted())
+        }.toTypedArray(), gap = 10), 12)
+        add(left, text(Texts.UNTESTED, 13f, color.faint).pad(4, 0), 16)
     }
 
     private fun crashCard(report: ScanReport) = with(kit) {
@@ -223,15 +209,13 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     /** The most used category shows its devices right away. */
     private fun big(report: ScanReport): View = with(kit) {
         val tone = Tone.CONTROL
-        val words = column(
-            text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true), text(Texts.describe(Category.CONTROL), 14f, tone.ink), gap = 2,
-        )
+        val words = text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true)
         val kinds = devices.sorted(Category.CONTROL, report).map { round(it, report).at(weighted()) }
         val content = column(words, row(*kinds.toTypedArray()).apply { gravity = Gravity.TOP }, gap = 16).pad(20, 18)
         FrameLayout(host).apply {
             background = pressable(tone.fill, ink = tone.ink)
             clipToOutline = true
-            addView(icon(R.drawable.ic_mouse, tone.ink and 0x00FFFFFF or 0x26000000), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(14), 0) })
+            addView(icon(R.drawable.ic_mouse, tone.ink and 0x00FFFFFF or 0x26000000), FrameLayout.LayoutParams(dp(58), dp(58), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(10), dp(18), 0) })
             addView(content)
             tappable(Texts.more(Texts.name(Category.CONTROL))) { visit(Category.CONTROL) }
         }

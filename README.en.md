@@ -40,9 +40,9 @@ For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and
 
 1. **Install:** there is no release yet. Open the latest successful build on the [Actions](../../actions) page and download `plugas-debug-apk` at the bottom (GitHub asks you to sign in), or build it yourself as described below. These packages are signed differently every time, so uninstall the old one before you install a new one.
 2. **Look:** open the app and allow root. It tells you what this phone can be, and why not where it can't.
-3. **Check:** connect the computer and start the self-check. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
-4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Works, keep it”.
-5. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, follow the three steps on the screen to pair. After that, one tap on the name connects.
+3. **Check:** connect the computer and tap “Self-check”. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
+4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Keep it”.
+5. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
@@ -74,7 +74,11 @@ Several can be plugged in together, up to four of the first five. The app is in 
 - A new device is built completely before the switch. If the switch fails, the app goes back.
 - The first use of each kind of device is a 30-second trial. Writable USB drives are the exception, because pulling one halfway through a write would damage files.
 - If the app exits, crashes or is killed, its helper gives USB back at once. If the helper is killed too, a watchdog takes over.
+- If something else takes USB away, or the cable has been out for 10 minutes, the app tidies up by itself and tells you.
+- If the computer is still writing to a drive when you unplug, the app waits until it stops, 15 seconds at most. Ejecting on the computer first is still the safe way.
 - Nothing is written that survives a restart. All changes live in memory, so restarting the phone undoes them.
+
+What protects you in each case, whether we broke it on purpose to see, and what only a real phone can prove is all in the [list of protections](docs/PROTECTION.md) (in Chinese).
 
 USB debugging and file transfer pause while a device is plugged in, and come back afterwards.
 

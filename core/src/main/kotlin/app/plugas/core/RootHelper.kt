@@ -25,6 +25,8 @@ class RootHelper(
     private val paths: Paths,
     private val property: (String) -> String,
     private val exec: Exec = ::run,
+    /** After this many seconds without a cable the phone gets its own USB back. */
+    private val awaySeconds: Int = 600,
 ) {
     private val input = DataInputStream(input.buffered())
     private val output = DataOutputStream(output.buffered())
@@ -45,7 +47,7 @@ class RootHelper(
     /** Held while USB is being switched, because a trial can end while a request is being answered. */
     private val switching = Any()
 
-    /** When the trial ends, in [System.nanoTime]; null if the device stays. */
+    /** When the trial ends, by [clock]; null if the device stays. */
     @Volatile private var trialEnd: Long? = null
 
     @Volatile private var hostReady = false
@@ -53,6 +55,26 @@ class RootHelper(
 
     /** Returns when the app goes away. By then the phone has its own USB identity back. */
     fun serve() {
+        turn = waitForTurn() ?: return System.err.println("PlugAs: another helper is still at work")
+        reallyServe()
+    }
+
+    /** Never let go of on purpose: the kernel does it once this process is really gone. */
+    private var turn: FileChannel? = null
+
+    /** Started again right after it was closed, the app must not switch USB while the last helper still tidies up. */
+    private fun waitForTurn(): FileChannel? {
+        paths.state.mkdirs()
+        val file = FileChannel.open(File(paths.state, "lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        for (attempt in 0 until 200) {
+            if (file.tryLock() != null) return file
+            Thread.sleep(200)
+        }
+        file.close()
+        return null
+    }
+
+    private fun reallyServe() {
         synchronized(output) {
             output.write(Wire.MAGIC.toByteArray(Charsets.US_ASCII))
             output.flush()
@@ -135,14 +157,14 @@ class RootHelper(
         synchronized(channels) {
             for ((kind, node) in plugged.nodes) channels[kind] = Channel(kind, node)
         }
-        trialEnd = if (request.trialSeconds > 0) System.nanoTime() + request.trialSeconds * 1_000_000_000L else null
+        trialEnd = if (request.trialSeconds > 0) clock() + request.trialSeconds * 1000L else null
     }
 
     private fun endTrial() {
         val failure = synchronized(switching) {
             val end = trialEnd ?: return
             // Kept or unplugged by hand at the last moment.
-            if (System.nanoTime() - end < 0 || controller.plugged == null) return
+            if (clock() < end || controller.plugged == null) return
             trialEnd = null
             try {
                 unplug()
@@ -195,7 +217,7 @@ class RootHelper(
             if (seen) {
                 waitUntil(2) { hostReady }
                 val channel = synchronized(channels) { channels[kind] }
-                val moves = if (kind == DeviceKind.MOUSE) MouseReport.move(0, 60, 0) + MouseReport.move(0, -60, 0) else letGo(kind)
+                val moves = if (kind == DeviceKind.MOUSE) MouseReport.move(0, 60, 0) + MouseReport.move(0, -60, 0) else LetGo.of(kind)
                 for (m in moves) channel?.send(m)
                 val arrived = channel != null && waitUntil(3) { channel.delivered >= moves.size }
                 note(CheckStep.INPUT, if (arrived) CheckResult.PASSED else CheckResult.FAILED, "${channel?.delivered ?: 0} of ${moves.size}")
@@ -239,12 +261,27 @@ class RootHelper(
     private fun unplug() {
         hostReady = false
         trialEnd = null
+        controller.plugged?.request?.image?.takeIf { it.writable }?.let { settle(File(it.path)) }
         controller.disconnect()
         val open = synchronized(channels) { channels.values.toList().also { channels.clear() } }
         open.filterNotTo(stuck) { it.close() }
         val wasDisk = controller.plugged?.request?.image?.writable == true
-        controller.unplug(keepGadget = stuck.isNotEmpty())
+        try {
+            controller.unplug(keepGadget = stuck.isNotEmpty())
+        } catch (e: PlugException) {
+            failedAt = clock()
+            throw e
+        }
         if (wasDisk) runCatching { exec(listOf("sync")) }
+    }
+
+    /** Waits until the computer has written nothing for a moment, for whoever pulls the drive too early. */
+    private fun settle(image: File) {
+        for (attempt in 0 until 75) {
+            if (System.currentTimeMillis() - image.lastModified() !in 0 until QUIET_MILLIS) return
+            if (attempt == 0) log("the computer is still writing, waiting")
+            Thread.sleep(200)
+        }
     }
 
     private fun watchState() {
@@ -267,7 +304,48 @@ class RootHelper(
         for (c in synchronized(channels) { channels.values.toList() }) c.checkStall()
         if (state != last) event(Wire.EVENT_STATE, Wire.text(state))
         if (trialEnd != null) endTrial()
+        lookAfter(state)
         return state
+    }
+
+    /** Since when the cable has been out after a computer was there, by [clock]; 0 if it isn't. */
+    private var awaySince = 0L
+    private var everReady = false
+
+    /** When the phone's own USB last failed to come back, by [clock]; 0 if it didn't. */
+    @Volatile private var failedAt = 0L
+
+    /** Gives the phone its USB back when nobody would do it: the port was taken away, or nobody came back. */
+    private fun lookAfter(state: String) {
+        if (controller.plugged == null) {
+            awaySince = 0
+            everReady = false
+            failedAt = 0
+            return
+        }
+        // Whoever unplugged has been told. From then on it is tried again quietly until it works.
+        val again = failedAt != 0L
+        if (again && clock() - failedAt < RETRY_MILLIS) return
+        everReady = everReady || state == READY
+        awaySince = if (!everReady || state != AWAY) 0 else if (awaySince == 0L) clock() else awaySince
+        val why = when {
+            again -> PlugError.RESTORED_LATE
+            !controller.holdsPort() -> PlugError.TAKEN_OVER
+            awaySince != 0L && clock() - awaySince >= awaySeconds * 1000L -> PlugError.LEFT_ALONE
+            else -> return
+        }
+        val outcome = synchronized(switching) {
+            // Unplugged by hand at the last moment, or that was tried and failed.
+            if (controller.plugged == null || !again && failedAt != 0L || why == PlugError.TAKEN_OVER && controller.holdsPort()) return
+            try {
+                unplug()
+                PlugException(why, "")
+            } catch (e: PlugException) {
+                if (again) return
+                e
+            }
+        }
+        event(Wire.EVENT_ENDED, Wire.encodeError(outcome))
     }
 
     private fun event(type: Int, body: ByteArray) {
@@ -366,7 +444,7 @@ class RootHelper(
                     }
                     if (dropped) {
                         dropped = false
-                        letGo(kind).forEach { deliver(it) }
+                        LetGo.of(kind).forEach { deliver(it) }
                     }
                     val data = next ?: continue
                     if (!deliver(data) && open) {
@@ -434,6 +512,14 @@ class RootHelper(
     companion object {
         /** The controller reports this once a computer has accepted the device. */
         const val READY = "configured"
+        private const val AWAY = "not attached"
+        private const val RETRY_MILLIS = 5000L
+        private const val QUIET_MILLIS = 1500L
+
+        /** Milliseconds since the phone started. Unlike Java's clock it goes on while the phone sleeps. */
+        private fun clock(): Long = GadgetFs.read(File("/proc/uptime")).substringBefore(' ').toDoubleOrNull()
+            ?.let { (it * 1000).toLong() } ?: (System.nanoTime() / 1_000_000)
+
         private const val USB_STATE = "sys.usb.state"
         private const val CHECK_SECONDS = 12
 
@@ -445,16 +531,6 @@ class RootHelper(
         )
         private const val QUEUE = 5000
         private const val STALL_NANOS = 2_000_000_000L
-
-        /** What tells the computer that nothing is pressed any more. */
-        private fun letGo(kind: DeviceKind): List<ByteArray> = when (kind) {
-            DeviceKind.KEYBOARD, DeviceKind.SCANNER -> listOf(KeyboardReport.RELEASE)
-            DeviceKind.MOUSE -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
-            DeviceKind.GAMEPAD -> listOf(GamepadState().report())
-            DeviceKind.TOUCHSCREEN -> listOf(TouchState.RELEASE)
-            DeviceKind.MIDI -> listOf(Midi.ALL_NOTES_OFF)
-            else -> emptyList()
-        }
 
         /** A tool that takes longer than this has hung, and giving USB back must not wait for it. */
         private const val EXEC_SECONDS = 40L

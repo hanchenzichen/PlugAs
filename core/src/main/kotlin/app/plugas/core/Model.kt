@@ -98,6 +98,16 @@ enum class PlugError {
     NODE_STUCK,
     RESTORE_INCOMPLETE,
     NO_SPACE,
+
+    /** Something else took the port away while a device was plugged in. */
+    TAKEN_OVER,
+
+    /** The cable has been out for a long time. */
+    LEFT_ALONE,
+
+    /** Giving the port back had failed at first and worked in the end. */
+    RESTORED_LATE,
+    HELPER_LOST,
     BLUETOOTH_OFF,
     BLUETOOTH_DENIED,
     BLUETOOTH_CLOSED,
@@ -134,6 +144,9 @@ object Wire {
     const val EVENT_STALLED = 122
     const val EVENT_LOG = 123
     const val EVENT_TRIAL_OVER = 124
+
+    /** The helper unplugged by itself. The body says why, or what went wrong with that. */
+    const val EVENT_ENDED = 125
 
     class Frame(val type: Int, val id: Int, val body: ByteArray)
 

@@ -207,7 +207,7 @@ class KeyboardPanel(host: MainActivity, kit: Kit, private val toMouse: (() -> Un
         ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             addView(column(
-                button(Texts.BOARD_OPEN, icon = R.drawable.ic_keyboard) { host.turn(true) },
+                button(Texts.BOARD, icon = R.drawable.ic_keyboard) { host.turn(true) },
                 t.live,
                 t.skipped,
                 strip(t.modifierKey("Ctrl", Mod.CTRL), t.modifierKey("Shift", Mod.SHIFT), t.modifierKey("Alt", Mod.ALT), t.modifierKey("Win", Mod.GUI)),
@@ -306,7 +306,7 @@ class KeyboardPanel(host: MainActivity, kit: Kit, private val toMouse: (() -> Un
 }
 
 class MousePanel(host: MainActivity, kit: Kit, withKeyboard: Boolean) : Panel(host, kit) {
-    private val pad = TouchPad(host, kit) { Engine.send(DeviceKind.MOUSE, it) }.apply { speed = host.store.pointerSpeed }
+    private val pad = TouchPad(host, kit, host.store.stillNew("touchpad")) { Engine.send(DeviceKind.MOUSE, it) }.apply { speed = host.store.pointerSpeed }
 
     /** The part for typing stands on the plain background, so that it is seen as a thing of its own. */
     private val typing = if (withKeyboard) Kit(host, Palette.plain(host.night, Tone.CONTROL)) else null
@@ -436,7 +436,7 @@ class MousePanel(host: MainActivity, kit: Kit, withKeyboard: Boolean) : Panel(ho
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
             })
         }
-        host.ask(Texts.SPEED, "", bar, Choice(Texts.CLOSE))
+        host.ask(Texts.SPEED, Texts.PAD_HINT + "\n" + Texts.PAD_HINT_2, bar, Choice(Texts.CLOSE))
     }
 
     override fun release() {
@@ -446,9 +446,9 @@ class MousePanel(host: MainActivity, kit: Kit, withKeyboard: Boolean) : Panel(ho
 }
 
 class TouchPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
-    private val surface = TouchSurface(host, kit) { Engine.send(DeviceKind.TOUCHSCREEN, it) }
+    private val surface = TouchSurface(host, kit, host.store.stillNew("touchscreen")) { Engine.send(DeviceKind.TOUCHSCREEN, it) }
     private val shapes = kit.row(gap = 8)
-    private val note = kit.text("", 13f, kit.color.faint)
+    private val note = kit.text(Texts.TOUCH_NOTE, 13f, kit.color.faint)
     override val view: View = with(kit) {
         column(surface.at(fill()), row(note.at(weighted()), shapes, gap = 12), gap = 8).pad(Kit.EDGE, 6)
     }
@@ -456,12 +456,6 @@ class TouchPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     init {
         surface.wide = host.store.touchWide
         showShapes()
-        onResize()
-    }
-
-    override fun onResize() {
-        val now = host.resources.configuration
-        note.text = if (now.screenWidthDp > now.screenHeightDp || now.screenHeightDp < 640) Texts.TOUCH_NOTE else Texts.TOUCH_TURN + "\n" + Texts.TOUCH_NOTE
     }
 
     private fun showShapes(): Unit = with(kit) {
@@ -504,10 +498,10 @@ class DiskPanel(host: MainActivity, kit: Kit, kind: DeviceKind) : Panel(host, ki
                     text(listOfNotNull(size, if (writable) Texts.DISK_WRITABLE else Texts.DISK_READ_ONLY).joinToString(" · "), 15f, color.faint),
                     gap = 8,
                 ),
-                card(
-                    text(Texts.DISK_END, 18f, bold = true),
-                    text(if (writable) Texts.DISK_END_WRITABLE else Texts.DISK_END_READ_ONLY, 15f, color.faint),
-                ),
+                *(if (writable) arrayOf<View>(
+                    row(icon(R.drawable.ic_error, color.text, 26), text(Texts.DISK_END_WRITABLE, 15f).at(weighted()), gap = 14).pad(20, 16)
+                        .apply { background = shape(color.card) },
+                ) else emptyArray()),
                 gap = 12,
             ))
             pad(Kit.EDGE, 8)

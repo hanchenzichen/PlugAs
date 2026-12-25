@@ -45,6 +45,7 @@ class AboutScreen(host: MainActivity) : Screen(host) {
         column(
             icon(R.drawable.ic_plug, tone.ink, 52),
             text(Texts.TAGLINE, 22f, tone.ink, bold = true),
+            text(Texts.INTRO, 15f, tone.ink),
             text(Texts.version(host.version) + "\n" + Texts.UNTESTED_SHORT, 13f, tone.ink),
             gap = 10,
         ).pad(22, 22).apply { background = shape(tone.fill) }

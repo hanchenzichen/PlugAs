@@ -127,7 +127,7 @@ class HoldButton(context: Context, kit: Kit, label: String, main: Boolean, priva
  * for one finger.
  */
 @SuppressLint("ViewConstructor")
-class TouchPad(context: Context, private val kit: Kit, private val send: (ByteArray) -> Unit) : View(context) {
+class TouchPad(context: Context, private val kit: Kit, private val hints: Boolean = true, private val send: (ByteArray) -> Unit) : View(context) {
     var speed = 50
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var buttons = 0
@@ -172,11 +172,6 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
     override fun onDraw(canvas: Canvas) {
         paint.color = kit.color.faint
         paint.textSize = sp(13f)
-        // Long lines in large type would run over the edge.
-        val widest = maxOf(paint.measureText(Texts.PAD_HINT), paint.measureText(Texts.PAD_HINT_2))
-        if (widest > (width - lane) * 0.9f) paint.textSize *= (width - lane) * 0.9f / widest
-        val line = paint.textSize * 1.6f
-        val middle = (width - lane) / 2
         paint.style = Paint.Style.FILL
         paint.alpha = if (scrolling) 90 else 40
         val r = lane / 2 - kit.dp(8)
@@ -191,8 +186,14 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
             canvas.drawLine(x, y + a / 2 * up, x + a, y - a / 2 * up, paint)
         }
         paint.style = Paint.Style.FILL
-        canvas.drawText(Texts.PAD_HINT, middle, height - kit.dp(18) - line, paint)
-        canvas.drawText(Texts.PAD_HINT_2, middle, height - kit.dp(18).toFloat(), paint)
+        if (hints) {
+            // Long lines in large type would run over the edge.
+            val widest = maxOf(paint.measureText(Texts.PAD_HINT), paint.measureText(Texts.PAD_HINT_2))
+            if (widest > (width - lane) * 0.9f) paint.textSize *= (width - lane) * 0.9f / widest
+            val middle = (width - lane) / 2
+            canvas.drawText(Texts.PAD_HINT, middle, height - kit.dp(18) - paint.textSize * 1.6f, paint)
+            canvas.drawText(Texts.PAD_HINT_2, middle, height - kit.dp(18).toFloat(), paint)
+        }
         val spots = trail.chunked(2)
         for ((i, p) in spots.withIndex().reversed()) {
             paint.color = kit.color.text
@@ -558,7 +559,7 @@ class PianoView(context: Context, private val kit: Kit, private val send: (ByteA
 
 /** Stands for the computer's screen: a finger here is a finger there. */
 @SuppressLint("ViewConstructor")
-class TouchSurface(context: Context, private val kit: Kit, private val send: (ByteArray) -> Unit) : View(context) {
+class TouchSurface(context: Context, private val kit: Kit, private val hints: Boolean = true, private val send: (ByteArray) -> Unit) : View(context) {
     /** Keeps the shape of a usual screen, so that a circle stays a circle. Otherwise all of it is used. */
     var wide = true
         set(value) {
@@ -595,11 +596,13 @@ class TouchSurface(context: Context, private val kit: Kit, private val send: (By
         val r = kit.dp(20).toFloat()
         paint.color = kit.color.card
         c.drawRoundRect(area, r, r, paint)
-        paint.color = kit.color.faint
-        paint.textSize = sp(14f)
-        val broad = paint.measureText(Texts.TOUCH_HINT)
-        if (broad > area.width() * 0.9f) paint.textSize *= area.width() * 0.9f / broad
-        c.drawText(Texts.TOUCH_HINT, area.centerX(), area.centerY(), paint)
+        if (hints) {
+            paint.color = kit.color.faint
+            paint.textSize = sp(14f)
+            val broad = paint.measureText(Texts.TOUCH_HINT)
+            if (broad > area.width() * 0.9f) paint.textSize *= area.width() * 0.9f / broad
+            c.drawText(Texts.TOUCH_HINT, area.centerX(), area.centerY(), paint)
+        }
         for ((x, y) in fingers.values) {
             paint.color = kit.color.text
             paint.alpha = 50

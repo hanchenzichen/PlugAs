@@ -57,14 +57,14 @@ class Devices(private val host: MainActivity) {
     }
 
     /**
-     * One line of a list. A [brief] one leaves out that nobody has confirmed the device yet, for
-     * lists that say so once for all. [end] stands at its right side, a check mark or a dash
-     * if left out.
+     * One line of a list. That nobody has confirmed a device yet is said once below the list, not in
+     * every line. [end] stands at its right side, a check mark or a dash if left out.
      */
-    fun row(kind: DeviceKind, report: ScanReport, end: View? = null, brief: Boolean = false, onTap: () -> Unit = { tap(kind, report) }): View = with(kit) {
+    fun row(kind: DeviceKind, report: ScanReport, end: View? = null, onTap: () -> Unit = { tap(kind, report) }): View = with(kit) {
         val works = works(kind, report)
         val tone = Tone.of(kind)
-        val note = note(kind, report).takeUnless { brief && it == Texts.NOT_CONFIRMED }
+        val note = note(kind, report).takeUnless { it == Texts.NOT_CONFIRMED }
+        val about = Texts.describe(kind)
         val sign = end ?: when {
             !works -> text("–", 20f, color.faint)
             else -> icon(R.drawable.ic_check_circle, color.good, 26)
@@ -73,7 +73,7 @@ class Devices(private val host: MainActivity) {
             if (works) chip(iconOf(kind), tone.fill, tone.ink) else chip(iconOf(kind), color.inset, color.faint),
             column(
                 text(Texts.name(kind), 17f, if (works) color.text else color.faint, bold = true),
-                text(Texts.describe(kind), 13f, color.faint),
+                *(if (about.isEmpty()) emptyArray() else arrayOf<View>(text(about, 13f, color.faint))),
                 *(if (note == null) emptyArray() else arrayOf<View>(
                     text(note, 12f, if (works && verdict(kind, report).support == Support.UNKNOWN) color.danger else color.faint),
                 )),
@@ -83,8 +83,8 @@ class Devices(private val host: MainActivity) {
             gap = 14,
         ).pad(14, 12).apply {
             background = pressable(color.card, 24)
-            minimumHeight = dp(72)
-            tappable(Texts.name(kind) + ", " + Texts.describe(kind) + (if (note == null) "" else ", $note"), onTap)
+            minimumHeight = dp(68)
+            tappable(listOfNotNull(Texts.name(kind), about.ifEmpty { null }, note).joinToString(", "), onTap)
         }
     }
 
@@ -159,16 +159,12 @@ class CategoryScreen(host: MainActivity, private val category: Category) : Scree
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
         add(FrameLayout(host).apply {
             background = shape(tone.fill)
-            addView(icon(iconOf(category), tone.ink and 0x00FFFFFF or 0x30000000), FrameLayout.LayoutParams(dp(110), dp(110), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(16), dp(10)) })
+            addView(icon(iconOf(category), tone.ink and 0x00FFFFFF or 0x30000000), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(16), dp(10)) })
             addView(column(
                 iconButton(R.drawable.ic_arrow_back, Texts.BACK, tone.ink) { host.show(HomeScreen(host)) },
-                column(
-                    text(Texts.name(category), 32f, tone.ink, bold = true).apply { isAccessibilityHeading = true },
-                    text(Texts.describe(category), 14f, tone.ink),
-                    gap = 2,
-                ).pad(12, 0),
-                gap = 10,
-            ).pad(10, 10).apply { setPadding(dp(10), dp(8), dp(10), dp(22)) })
+                text(Texts.name(category), 32f, tone.ink, bold = true).apply { isAccessibilityHeading = true }.pad(12, 0),
+                gap = 4,
+            ).pad(10, 10).apply { setPadding(dp(10), dp(8), dp(10), dp(18)) })
         }, 0)
         for (kind in devices.sorted(category, report)) add(devices.row(kind, report), 12)
         add(text(Texts.UNTESTED, 12f, color.faint).pad(6, 0), 16)
@@ -218,7 +214,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
         fun section(title: String, kinds: List<DeviceKind>) {
             if (kinds.isEmpty()) return
             add(heading(title), 22)
-            for (k in kinds) add(devices.row(k, report, brief = true), 8)
+            for (k in kinds) add(devices.row(k, report), 8)
         }
         if (ready.isEmpty()) add(card(text(Texts.EMPTY_READY, 15f), button(Texts.DIAGNOSE) { host.show(DiagnosticsScreen(host)) }, gap = 12), 20)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(4, 0), 12)
@@ -251,11 +247,11 @@ class ComboScreen(host: MainActivity) : Screen(host) {
         val report = Engine.report ?: return host.show(HomeScreen(host))
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
         add(header(Texts.COMBO) { host.show(HomeScreen(host)) }, 0)
-        add(text(Texts.COMBO_HINT + "\n" + Texts.UNTESTED_SHORT, 14f, color.faint).pad(2, 0), 4)
+        add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(2, 0), 4)
         for (k in DeviceKind.builtIn.filter { devices.wired(it, report) }) {
             val on = k in chosen
             val mark = if (on) icon(R.drawable.ic_check_circle, color.onSoft, 28) else icon(R.drawable.ic_add, color.faint, 28)
-            add(devices.row(k, report, mark, brief = true) {
+            add(devices.row(k, report, mark) {
                 if (!chosen.remove(k)) chosen.add(k)
                 refresh()
             }.apply {

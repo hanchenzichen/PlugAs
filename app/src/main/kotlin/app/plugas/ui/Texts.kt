@@ -22,8 +22,8 @@ object Texts {
 
     const val APP = "PlugAs"
     val UNTESTED get() = say(
-        "测试版：代码只在电脑上测试过，还没有在真手机上测试过。先用不重要的电脑和文件试。",
-        "Test version: the code has only been tested on a computer, never on a real phone. Try it with a computer and files that don't matter.",
+        "测试版，还没在真手机上测过。先用不重要的电脑和文件试。",
+        "Test version, not yet tried on a real phone. Use a computer and files that don't matter.",
     )
     val UNTESTED_SHORT get() = say("测试版，还没在真手机上测过", "Test version, not yet tried on a real phone")
 
@@ -33,35 +33,29 @@ object Texts {
     val CANCEL get() = say("取消", "Cancel")
     val CLOSE get() = say("知道了", "OK")
     val PLUG get() = say("插上", "Plug in")
-    val UNPLUG get() = say("断开并恢复", "Unplug")
+    val UNPLUG get() = say("断开", "Unplug")
     val REFRESH get() = say("刷新", "Refresh")
     val SEND get() = say("发送", "Send")
     fun list(items: List<String>) = items.joinToString(say("、", ", "))
     fun names(kinds: Collection<DeviceKind>) = list(kinds.sorted().map { name(it) })
 
     // First start
-    val ROOT_TITLE get() = say("先给 PlugAs root 权限", "PlugAs needs root")
-    val ROOT_BODY get() = say(
-        "改 USB 身份要用到 root。点下面的按钮，再在 Magisk、KernelSU 或 APatch 的弹窗里点允许。",
-        "Changing what the phone is on USB takes root. Tap the button, then allow it in Magisk, KernelSU or APatch.",
-    )
-    val ROOT_BUTTON get() = say("授权并开始检测", "Allow and check this phone")
+    val ROOT_TITLE get() = say("用 USB 要先给 root", "USB takes root")
+    val ROOT_BODY get() = say("只用来换 USB 身份，断开或重启就复原。", "Only to change what the phone is on USB. Unplugging or a restart undoes it.")
+    val ROOT_BUTTON get() = say("授权并检测", "Allow and check")
     val ROOT_REFUSED get() = say(
-        "没拿到 root 权限，手机的 USB 没有动过。请到 root 管理器里允许 PlugAs，再点一次。",
-        "Root was not given, and USB is unchanged. Allow PlugAs in your root manager, then tap again.",
+        "没拿到 root，USB 没有动过。到 root 管理器里允许 PlugAs，再点一次。",
+        "No root, and USB is unchanged. Allow PlugAs in your root manager, then tap again.",
     )
-    val CAN_BE get() = say("它能让手机变成", "What it can turn a phone into")
 
     val ROOT_ASKING get() = say("正在等 root 授权", "Waiting for root")
     val SCANNING get() = say("正在检测这台手机", "Checking this phone")
-    val CHECKING get() = say("正在体检，大约 20 秒，先别拔线", "Self-check, about 20 seconds. Keep the cable in")
+    val CHECKING get() = say("正在体检，先别拔线", "Self-check. Keep the cable in")
     val PLUGGING get() = say("正在切换 USB", "Switching USB")
     val UNPLUGGING get() = say("正在恢复 USB", "Giving USB back")
 
     // Start screen
     val NOW_NORMAL get() = say("现在是普通手机", "Just a phone for now")
-    val NOW_NORMAL_HINT get() = say("插上数据线，选一样就变", "Connect the cable and pick one")
-    val NOW_NORMAL_AIR get() = say("插线或用蓝牙，选一样就变", "Cable or Bluetooth, pick one")
     val DIAGNOSE get() = say("诊断", "Diagnostics")
     val LAST get() = say("上次用的", "Last used")
     val POPULAR get() = say("常用", "Popular")
@@ -79,59 +73,48 @@ object Texts {
         return if (parts.isEmpty()) "" else say("另有 ", "Also ") + parts.joinToString(say("，", ", "))
     }
     val SECTION_READY get() = say("能用", "Works")
-    val SECTION_SYSTEM get() = say("安卓自带，PlugAs 带你过去", "Built into Android, PlugAs takes you there")
-    val SECTION_PLANNED get() = say("手机支持，功能还在做", "Possible here, still being built")
-    val SECTION_NO get() = say("这台手机用不了", "Not possible on this phone")
+    val SECTION_SYSTEM get() = say("安卓自带", "Built into Android")
+    val SECTION_PLANNED get() = say("还在做", "In the works")
+    val SECTION_NO get() = say("这台手机用不了", "Not on this phone")
     val PLANNED_SHORT get() = say("还在做", "In the works")
     val NO_SHORT get() = say("这台手机用不了", "Not on this phone")
     val EMPTY_READY get() = say(
-        "没有检测到能用的，手机的 USB 没有动过。请把诊断报告发给开发者。",
-        "Nothing usable was found, and USB is unchanged. Please send the diagnostic report to the developer.",
+        "没有检测到能用的，USB 没有动过。请把诊断报告发给开发者。",
+        "Nothing usable was found, and USB is unchanged. Please send the diagnostic report.",
     )
     val START get() = say("开始用", "Start")
     val RESCAN get() = say("重新检测", "Check again")
     fun cant(kind: DeviceKind) = say("${name(kind)}：用不了", "${name(kind)}: not possible")
     fun cantBody(r: Reason) = say(
-        "${reason(r)}。\n\n这是手机系统内核决定的，换一个带这个驱动的内核才可能支持。",
-        "${reason(r)}.\n\nThe phone's kernel decides this. Only another kernel could change it.",
+        "${reason(r)}。要换手机的内核才可能支持。",
+        "${reason(r)}. Only another kernel could change that.",
     )
     fun planned(kind: DeviceKind) = say("${name(kind)}：还没做好", "${name(kind)}: not ready yet")
-    val PLANNED_BODY get() = say(
-        "这台手机的内核带这个驱动，PlugAs 之后的版本会把功能补上。",
-        "This phone's kernel has the driver. A later version of PlugAs will use it.",
-    )
+    val PLANNED_BODY get() = say("这台手机的内核支持，之后的版本会补上。", "This phone's kernel can do it. A later version will use it.")
     val OPEN_SETTINGS get() = say("打开设置", "Open settings")
     val TETHER_BODY get() = say(
-        "安卓自带 USB 网络共享，会自动分配地址，比自己模拟更稳。插上数据线，在下一页打开“USB 网络共享”。",
-        "Android has USB tethering, which also hands out addresses. Connect the cable and turn on USB tethering on the next page.",
+        "安卓自带，比模拟的更稳。插上线，打开“USB 网络共享”。",
+        "Built into Android, and steadier than an emulated one. Connect the cable and turn on USB tethering.",
     )
     val WEBCAM_BODY get() = say(
-        "安卓 14 起，很多手机自带摄像头模式。插上数据线，在系统的 USB 选项里选“网络摄像头”。\n\n没有这一项，说明厂商没开放；PlugAs 自己的摄像头功能排在后面做。",
-        "Many phones have a webcam mode since Android 14. Connect the cable and pick Webcam in the USB settings.\n\nIf it isn't there, the maker left it out. PlugAs will get a webcam of its own later.",
+        "安卓 14 起很多手机自带。插上线，在 USB 选项里选“网络摄像头”。没有这一项就是厂商没开放。",
+        "Many phones have it since Android 14. Connect the cable and pick Webcam in the USB settings. If it isn't there, the maker left it out.",
     )
 
     // Several at once
-    val COMBO_HINT get() = say("点选几样，一起插到电脑上", "Pick a few and plug them in together")
     val COMBO_OK get() = say("可以一起用", "These go together")
 
     // Cable or Bluetooth
     fun wayTitle(kind: DeviceKind) = say("${name(kind)}：怎么连？", "${name(kind)}: cable or Bluetooth?")
-    val WAY_BODY get() = say(
-        "USB 线最快，开机画面里也能用。蓝牙不用线，平板、电视和别的手机也能连。",
-        "The cable is fastest and works in the start-up screens too. Bluetooth takes no cable and also reaches tablets, TVs and other phones.",
-    )
+    val WAY_BODY get() = say("USB 最快；蓝牙不用线，还能连平板、电视和手机。", "The cable is fastest. Bluetooth also reaches tablets, TVs and phones.")
     val WAY_USB get() = say("USB 线", "USB cable")
     val WAY_BLUETOOTH get() = say("蓝牙", "Bluetooth")
     val OVER_BLUETOOTH get() = say("走蓝牙", "Over Bluetooth")
     val BT_FREE_TITLE get() = say("没有 root 也能用", "No root needed")
-    val BT_FREE_BODY get() = say(
-        "这几样走蓝牙就行，电脑、平板、电视和别的手机都能连。",
-        "These work over Bluetooth, with computers, tablets, TVs and other phones.",
-    )
     val BT_PERMISSION_TITLE get() = say("需要蓝牙权限", "Bluetooth permission")
     val BT_PERMISSION_BODY get() = say(
-        "系统把它叫“附近的设备”。PlugAs 只用它让别的设备找到这部手机，不会搜索周围，也不会用来定位。",
-        "Android calls it “Nearby devices”. PlugAs only uses it to be found by other devices. It never searches around you or looks up where you are.",
+        "系统叫它“附近的设备”。只用来让别的设备找到这部手机，不搜索、不定位。",
+        "Android calls it “Nearby devices”. It only lets others find this phone: no searching, no location.",
     )
     fun radio(r: Radio) = when (r) {
         Radio.UNKNOWN -> say("蓝牙键鼠：还没检查", "Bluetooth keyboard: not checked yet")
@@ -142,26 +125,24 @@ object Texts {
     }
     val CONNECTING_BLUETOOTH get() = say("正在打开蓝牙键鼠", "Getting Bluetooth ready")
     val CLOSING_BLUETOOTH get() = say("正在断开蓝牙", "Disconnecting Bluetooth")
-    val BT_WAITING get() = say("还没连上，选一台设备", "Not connected. Pick a device")
+    val BT_WAITING get() = say("选一台设备", "Pick a device")
     val BT_CALLING get() = say("正在连接", "Connecting")
     fun connected(name: String) = say("已连上 $name", "Connected to $name")
-    val BT_STALLED get() = say("对方没有收到，刚才的输入已经丢弃。", "The other end isn't listening. The last input was dropped.")
+    val BT_STALLED get() = say("对方没收到，刚才的输入已丢弃", "The other end isn't listening, input dropped")
     val CONNECT get() = say("连接", "Connect")
     val DISCONNECT get() = say("断开", "Disconnect")
     val HOSTS_KNOWN get() = say("配过对的设备", "Paired devices")
-    val HOSTS_NONE get() = say("还没有配过对的电脑、平板或电视。", "No computer, tablet or TV is paired yet.")
+    val HOSTS_NONE get() = say("还没有", "None yet")
     val HOST_NEW get() = say("连一台新设备", "Connect a new device")
-    fun hostSteps(phone: String) = listOf(
-        say("点下面的按钮，让别人在 2 分钟内能找到这部手机。", "Tap the button below, so that others can find this phone for 2 minutes."),
-        if (phone.isEmpty()) say("在对方的蓝牙设置里找到这部手机，点它。", "Find this phone in the other device's Bluetooth settings and tap it.")
-        else say("在对方的蓝牙设置里点“$phone”。", "Tap “$phone” in the other device's Bluetooth settings."),
-        say("两边的数字一样，再点配对。", "If both show the same number, agree to pair."),
+    fun hostHint(phone: String) =
+        if (phone.isEmpty()) say("点按钮，再到对方的蓝牙里点这部手机", "Tap the button, then pick this phone in the other device's Bluetooth")
+        else say("点按钮，再到对方的蓝牙里点“$phone”", "Tap the button, then pick “$phone” in the other device's Bluetooth")
+    val HOST_HELP get() = say("连不上？", "Can't connect?")
+    val HOST_HELP_BODY get() = say(
+        "手机只能被找到 2 分钟，过了再点一次按钮。两边数字一样，再点配对。\n\n以前配过对、却当不了键盘：两边都删掉配对，回这里重配。",
+        "Others can find the phone for 2 minutes, then tap the button again. Agree to pair only if both show the same number.\n\nPaired before, but it isn't a keyboard there: remove the pairing on both sides and pair again from here.",
     )
-    val HOST_FIND_ME get() = say("让别人找到这部手机", "Let others find this phone")
-    val HOST_AGAIN get() = say(
-        "以前就配过对、却当不了键盘？两边都删掉这条配对，回到这里重新配一次。",
-        "Paired before, but it isn't a keyboard there? Remove the pairing on both sides, then pair again from here.",
-    )
+    val HOST_FIND_ME get() = say("让对方找到我", "Let others find me")
     fun host(type: Host.Type) = when (type) {
         Host.Type.COMPUTER -> say("电脑", "Computer")
         Host.Type.PHONE -> say("手机或平板", "Phone or tablet")
@@ -172,42 +153,39 @@ object Texts {
     // Before plugging in
     val WARN_TITLE get() = say("插上之前", "Before you plug in")
     val WARN_BODY get() = say(
-        "手机变成别的设备时，USB 调试和传文件会先断开。点“断开并恢复”就会回来，实在不行，重启手机一定会恢复。\n\n第一次用某种设备时先试 30 秒，不点“正常，继续用”就自动恢复。\n\n如果正在传文件，先等它传完。",
-        "While the phone is another device, USB debugging and file transfer are off. Unplug brings them back, and a restart always does.\n\nThe first time you use a device it is a 30-second trial: unless you tap “Works, keep it”, the phone goes back by itself.\n\nIf files are being copied, let that finish first.",
+        "插着时，USB 调试和传文件会断开。用完点“断开”就回来，重启手机也一定会恢复。正在传文件就先等等。\n\n第一次用先试 30 秒，到时间自动恢复，好用就点“$TRIAL_KEEP”。",
+        "While plugged in, USB debugging and file transfer are off. Unplug brings them back, and so does a restart. If files are being copied, wait.\n\nThe first time is a 30-second trial that ends by itself, unless you tap “$TRIAL_KEEP”.",
     )
-    val WARN_AGAIN get() = say("以后不再提示", "Don't show this again")
+    val WARN_AGAIN get() = say("不再提示", "Don't show again")
 
     // While plugged in
-    val STATE_READY get() = say("电脑已经认出来了", "The computer found it")
-    val STATE_WAITING get() = say("等电脑连接，请插上数据线", "Waiting. Connect the cable")
+    val STATE_READY get() = say("电脑已认出", "The computer found it")
+    val STATE_WAITING get() = say("等电脑，请插上数据线", "Connect the cable")
     val STATE_NEGOTIATING get() = say("电脑正在识别", "The computer is looking at it")
-    val STATE_SUSPENDED get() = say("电脑休眠了，或者停用了这个设备", "The computer sleeps, or turned it off")
-    val STATE_UNKNOWN get() = say("这台手机不报告连接状态，直接试就行", "This phone doesn't report the connection. Just try it")
-    val STALLED get() = say("电脑没有在接收，刚才的输入已经丢弃。", "The computer isn't listening. The last input was dropped.")
+    val STATE_SUSPENDED get() = say("电脑休眠了，或停用了它", "The computer sleeps, or turned it off")
+    val STATE_UNKNOWN get() = say("手机不报告状态，直接试", "State unknown, just try it")
+    val STALLED get() = say("电脑没在接收，刚才的输入已丢弃", "The computer isn't listening, input dropped")
 
-    val TRIAL_KEEP get() = say("正常，继续用", "Works, keep it")
-    fun trial(seconds: Long) = say("先试一下，$seconds 秒后自动恢复", "Trial: back to normal in $seconds s")
+    val TRIAL_KEEP get() = say("继续用", "Keep it")
+    fun trial(seconds: Long) = say("试用，$seconds 秒后自动恢复", "Trial, back to normal in $seconds s")
     val TRIAL_OVER get() = say(
-        "30 秒到了，已经自动恢复手机原来的 USB。想一直用，再插一次，点“$TRIAL_KEEP”。",
-        "The 30 seconds are over and the phone's own USB is back. To keep it, plug in again and tap “$TRIAL_KEEP”.",
+        "30 秒到了，USB 已自动恢复。想一直用，再插一次，点“$TRIAL_KEEP”。",
+        "The 30 seconds are over and the phone's own USB is back. Plug in again and tap “$TRIAL_KEEP” to stay.",
     )
 
     // Self-check
     val CHECK_TITLE get() = say("一键体检", "Self-check")
     val CHECK_BODY get() = say(
-        "自动当一次鼠标再断开，看手机原来的 USB 能不能回来。先用数据线连上电脑，大约 20 秒。",
-        "Becomes a mouse for a moment and goes back, to see whether the phone's own USB returns. Connect a computer first. About 20 seconds.",
+        "当一次鼠标再断开，看手机的 USB 能不能回来。先用线连上电脑，大约 20 秒。",
+        "Becomes a mouse and goes back, to see whether the phone's USB returns. Connect a computer first. About 20 seconds.",
     )
-    val CHECK_BUTTON get() = say("开始体检", "Start the check")
+    val CHECK_BUTTON get() = say("开始", "Start")
     val CHECK_NONE get() = say("这台手机没有能用来体检的设备。", "This phone has no device the check could use.")
     val CHECK_GOOD get() = say("体检通过，手机原来的 USB 能回来。", "Passed. The phone's own USB comes back.")
-    val CHECK_NO_COMPUTER get() = say(
-        "手机的 USB 能还原，但没等到电脑。插好数据线再体检一次，结果更准。",
-        "USB comes back, but no computer answered. Connect one and check again for a better answer.",
-    )
+    val CHECK_NO_COMPUTER get() = say("USB 能还原，但没等到电脑。插好线再来一次更准。", "USB comes back, but no computer answered. Connect one and try again.")
     val CHECK_BAD get() = say(
-        "体检没通过。先别用 PlugAs，把诊断报告发给开发者。USB 不正常的话，重启手机就会恢复。",
-        "The check failed. Don't use PlugAs yet, and send the diagnostic report to the developer. If USB misbehaves, a restart fixes it.",
+        "没通过。先别用 PlugAs，把诊断报告发给开发者。USB 不正常就重启手机。",
+        "Failed. Don't use PlugAs yet, and send the diagnostic report. If USB misbehaves, restart the phone.",
     )
     fun step(s: CheckStep) = when (s) {
         CheckStep.BEFORE -> say("记下手机原来的 USB", "Note the phone's own USB")
@@ -229,11 +207,8 @@ object Texts {
     val CRASH_BUTTON get() = say("知道了，重新检测", "OK, check again")
 
     // Drives
-    val EJECT_TITLE get() = say("在电脑上弹出了吗？", "Ejected on the computer?")
-    val EJECT_BODY get() = say(
-        "这个 U 盘允许电脑写入。没弹出就断开，里面的文件可能损坏。先在电脑上点“安全删除”或“弹出”，再回来断开。",
-        "The computer may write to this drive. Pulling it early can damage files. Eject it on the computer first.",
-    )
+    val EJECT_TITLE get() = say("电脑上弹出了吗？", "Ejected on the computer?")
+    val EJECT_BODY get() = say("没弹出就断开，U 盘里的文件可能损坏。", "Unplugging before that can damage files on the drive.")
     val EJECT_DONE get() = say("弹出了，断开", "Ejected, unplug")
     val PICK_CD get() = say("放哪张光盘", "Which disc")
     val PICK_DISK get() = say("用哪个 U 盘", "Which drive")
@@ -241,38 +216,24 @@ object Texts {
     val IMAGES_CREATING get() = say("正在新建，大的要等一会儿", "Creating it. Large ones take a while")
     val IMAGE_NEW get() = say("新建空白 U 盘", "New empty drive")
     val IMAGE_SIZE get() = say("新建多大的 U 盘？", "How big?")
-    val IMAGE_SIZE_BODY get() = say("会占用同样大的手机空间。", "It takes the same space on the phone.")
+    val IMAGE_SIZE_BODY get() = say("占用同样大的手机空间。", "It takes the same space on the phone.")
     fun imageName(gigabytes: Long) = say("U盘-${gigabytes}GB", "USB-${gigabytes}GB")
     val IMAGES_NONE get() = say("还没有镜像", "No images yet")
-    fun imagesHint(types: String) = say(
-        "把 $types 文件放进手机的“下载”或“PlugAs”文件夹，再点刷新。",
-        "Put $types files into the phone's Download or PlugAs folder, then refresh.",
-    )
+    fun imagesHint(types: String) = say("把 $types 放进“下载”或“PlugAs”文件夹", "Put $types files into Download or PlugAs")
     val CD_TYPES = ".iso"
     val DISK_TYPES get() = say(".img 或 .iso", ".img or .iso")
     val WRITABLE get() = say("允许电脑写入", "Computer may write")
-    val CD_TOO_BIG get() = say(
-        "超过 2.2 GB，当光驱会被截断。返回选“U 盘”，多数系统安装镜像也能用。",
-        "Over 2.2 GB a disc would be cut off. Go back and use it as a USB drive, which works for most installers.",
-    )
-    val DISK_WRITABLE get() = say("电脑可以读写", "The computer can read and write")
-    val DISK_READ_ONLY get() = say("电脑只能读", "The computer can only read")
-    val DISK_END get() = say("用完怎么拔", "When you're done")
+    val CD_TOO_BIG get() = say("超过 2.2 GB，当光驱会被截断。改用“U 盘”。", "Over 2.2 GB a disc is cut off. Use it as a USB drive.")
+    val DISK_WRITABLE get() = say("电脑可读写", "Read and write")
+    val DISK_READ_ONLY get() = say("电脑只能读", "Read only")
     val DISK_END_WRITABLE get() = say(
-        "先在电脑上弹出（安全删除）U 盘，再点右上角“断开并恢复”。直接断开可能弄坏里面的文件。\n\n插着的时候，不要在手机上打开、移动或删除这个镜像。",
-        "Eject the drive on the computer, then tap Unplug at the top. Unplugging first can damage files.\n\nDon't open, move or delete the image on the phone while it is plugged in.",
-    )
-    val DISK_END_READ_ONLY get() = say(
-        "电脑只是读取，不会改动镜像，用完直接点右上角“断开并恢复”。",
-        "The computer only reads and can't change the image. Just tap Unplug at the top.",
+        "先在电脑上弹出，再断开。\n插着时别在手机上动这个文件。",
+        "Eject on the computer, then unplug.\nLeave the file alone on the phone until then.",
     )
 
     // Feedback
     val FEEDBACK_TITLE get() = say("刚才好用吗？", "Did it work?")
-    val FEEDBACK_BODY get() = say(
-        "你的回答只记在这台手机上，会写进诊断报告，方便知道哪些功能在真机上可用。",
-        "Your answer stays on this phone and goes into the diagnostic report, to show what works on real phones.",
-    )
+    val FEEDBACK_BODY get() = say("只记在这台手机上，写进诊断报告。", "Kept on this phone, for the diagnostic report.")
     val FEEDBACK_GOOD get() = say("好用", "It worked")
     val FEEDBACK_BAD get() = say("有问题", "Something was wrong")
     val FEEDBACK_SKIP get() = say("没试", "Didn't try")
@@ -284,17 +245,15 @@ object Texts {
     val NOTIFICATION_CHANNEL get() = say("正在当别的设备", "Phone is another device")
     val NOTIFICATION_TITLE get() = say("手机正在当别的 USB 设备", "The phone is another USB device")
     val NOTIFICATION_BLUETOOTH_TITLE get() = say("手机正在当蓝牙键鼠", "The phone is a Bluetooth device")
-    val NOTIFICATION_BLUETOOTH_TEXT get() = say("用完点“断开”，手机就不再是键盘和鼠标。", "Tap Disconnect when you're done.")
-    val NOTIFICATION_TEXT get() = say(
-        "用完点“断开并恢复”，USB 调试和传文件就会回来。", "Tap Unplug to get USB debugging and file transfer back.",
-    )
+    val NOTIFICATION_BLUETOOTH_TEXT get() = say("用完点“断开”", "Tap Disconnect when you're done")
+    val NOTIFICATION_TEXT get() = say("用完点“断开”，USB 调试和传文件就回来", "Unplug to get USB debugging and file transfer back")
 
     // Keyboard
     val TYPE_HERE get() = say("打什么，电脑就出什么", "Type here, it appears there")
     val TYPING get() = say("打字", "Typing")
-    val TYPE_LONG get() = say("或者写好一段，一次打过去", "Or write it all, then send it")
-    val TYPE_SEND get() = say("打到电脑上", "Type it on the computer")
-    val SHORTCUTS get() = say("常用操作（Windows）", "Shortcuts (Windows)")
+    val TYPE_LONG get() = say("写好一段再发", "Write it all, then send it")
+    val TYPE_SEND get() = say("发送", "Send")
+    val SHORTCUTS get() = say("Windows 快捷键", "Windows shortcuts")
     val KEY_ENTER get() = say("回车", "Enter")
     val KEY_BACKSPACE get() = say("退格", "Bksp")
     val KEY_PAGE_UP get() = say("上翻", "PgUp")
@@ -310,18 +269,12 @@ object Texts {
     val DO_RUN get() = say("运行", "Run")
     val DO_SWITCH get() = say("切换窗口", "Switch window")
     val DO_TASKS get() = say("任务管理器", "Task Manager")
-    val NO_CHINESE get() = say(
-        "USB 键盘只能发按键，打不出中文。电脑要切到英文输入，键盘布局要和上面选的一样。",
-        "A USB keyboard sends keys, not letters, so the computer has to use the layout chosen above.",
-    )
+    val NO_CHINESE get() = say("打不出中文；电脑要切到英文输入。", "The computer has to use the layout chosen above.")
     fun skipped(characters: String) = say("这些字符打不出来，已跳过：$characters", "Skipped, no key for: $characters")
     fun tooLong(limit: Int) = say("一次最多打 $limit 个按键，请分几次发。", "At most $limit keys at once. Please send it in parts.")
-    val LAYOUT get() = say("电脑的键盘布局", "The computer's keyboard layout")
-    val LAYOUT_BODY get() = say(
-        "国内的电脑一般都是 English (US)。选错了，标点和部分字母会打错。",
-        "Pick what is set on the computer, or signs and some letters come out wrong.",
-    )
-    val TARGET get() = say("电脑的系统", "The computer's system")
+    val LAYOUT get() = say("键盘布局", "Keyboard layout")
+    val LAYOUT_BODY get() = say("和电脑里设的一样，国内一般是 English (US)。", "Pick what is set on the computer.")
+    val TARGET get() = say("电脑系统", "Computer's system")
     fun target(t: Target) = when (t) {
         Target.ANY -> say("不确定", "Not sure")
         Target.WINDOWS -> "Windows"
@@ -330,8 +283,8 @@ object Texts {
     val DELAY get() = say("测延迟", "Measure delay")
     val DELAY_RUNNING get() = say("正在测，几秒钟", "Measuring, a few seconds")
     val DELAY_NONE get() = say(
-        "电脑没有回应大小写灯，量不出来。手机、电视和游戏机一般都不回应。",
-        "The computer didn't answer with the Caps Lock light, so there is nothing to measure. Phones, TVs and consoles usually don't.",
+        "对方不回应大小写灯，量不出来。手机、电视和游戏机一般都这样。",
+        "No answer from the Caps Lock light, so nothing to measure. Phones, TVs and consoles are like that.",
     )
     fun delay(usual: String, most: String, n: Int) = say(
         "一般 $usual 毫秒，95% 在 $most 毫秒以内。\n\n量法：按 $n 次大小写键，等电脑把灯点亮，来回计时。单程比这更短。",
@@ -340,7 +293,6 @@ object Texts {
 
     // A whole keyboard
     val BOARD get() = say("整块键盘", "Full keyboard")
-    val BOARD_OPEN get() = say("横过来，用整块键盘", "Turn for the full keyboard")
     val TURN get() = say("横竖切换", "Turn the screen")
     val FN_SPACE get() = say("Fn + 空格：换鼠标", "Fn + Space: mouse")
     val TO_MOUSE get() = say("换到鼠标", "To the mouse")
@@ -364,9 +316,8 @@ object Texts {
     val SLIDE_NEXT get() = say("下一页", "Next")
 
     // Touch screen
-    val TOUCH_HINT get() = say("这块就是电脑的屏幕，点哪里就点哪里", "This area is the computer's screen")
-    val TOUCH_TURN get() = say("横过手机，画面更大", "Turn the phone for more room")
-    val TOUCH_NOTE get() = say("Windows 可能只认一根手指，还没试过", "Windows may see one finger only. Not tried yet")
+    val TOUCH_HINT get() = say("点哪里，电脑就点哪里", "Tap here, it taps there")
+    val TOUCH_NOTE get() = say("Windows 可能只认一指，未测", "Windows may see one finger only, not tried")
     val TOUCH_SHAPE get() = say("比例", "Shape")
     val TOUCH_FILL get() = say("铺满", "Fill")
 
@@ -375,50 +326,33 @@ object Texts {
     val PAD_START get() = say("开始", "Start")
 
     // Scanner
-    val CAMERA_BODY get() = say(
-        "扫码要用摄像头。画面只在手机上识别，不保存，也不会发出去。",
-        "Scanning uses the camera. Pictures are read on the phone only, never kept or sent.",
-    )
+    val CAMERA_BODY get() = say("画面只在手机上识别，不保存。", "Pictures are read on the phone only, never kept.")
     val CAMERA_ALLOW get() = say("允许用摄像头", "Allow the camera")
-    val CAMERA_FAILED get() = say(
-        "摄像头打不开，可能正被别的 App 用着。电脑那边不受影响。",
-        "The camera didn't open. Another app may be using it. The computer isn't affected.",
-    )
+    val CAMERA_FAILED get() = say("摄像头打不开，可能被别的 App 占用。", "The camera didn't open. Another app may be using it.")
     val CAMERA_RETRY get() = say("再试一次", "Try again")
     val LIGHT get() = say("照明灯", "Light")
-    val SCAN_HINT get() = say("对准二维码或条码，扫到就打进电脑", "Point at a code and it is typed on the computer")
-    val SCAN_ENTER get() = say("每次扫完按回车", "Press Enter after each code")
+    val SCAN_HINT get() = say("对准条码或二维码", "Point at a code")
+    val SCAN_ENTER get() = say("扫完按回车", "Then press Enter")
     val SCAN_TOO_LONG get() = say("内容太长，没有打过去", "Too long, not typed")
     fun scanSkipped(characters: String) = say("少打了这些：$characters", "Left out: $characters")
 
     // Serial and MIDI
     val SERIAL_INPUT get() = say("发给电脑的文字", "Text for the computer")
-    val SERIAL_HINT get() = say(
-        "电脑上打开对应的 COM 口就能互发文字，波特率随便选。Windows 在设备管理器的“端口”里能看到编号。",
-        "Open the COM port on the computer to exchange text, at any speed. Windows lists it under Ports in Device Manager.",
-    )
-    val MIDI_HINT get() = say(
-        "在电脑的编曲软件里把 MIDI 输入选成 PlugAs。横过手机，琴键更宽。",
-        "Pick PlugAs as the MIDI input in your music software. Turn the phone for wider keys.",
-    )
+    val SERIAL_HINT get() = say("电脑上打开 COM 口，波特率随意。", "Open the COM port on the computer, at any speed.")
+    val MIDI_HINT get() = say("编曲软件里，MIDI 输入选 PlugAs。", "Pick PlugAs as MIDI input in your music software.")
     val OCTAVE_DOWN get() = say("低八度", "Lower")
     val OCTAVE_UP get() = say("高八度", "Higher")
     fun octave(n: Int) = say("C$n 起", "From C$n")
 
     // Diagnostics
     val RECOVER_TITLE get() = say("USB 不正常？", "USB trouble?")
-    val RECOVER_BODY get() = say(
-        "传文件或 USB 调试没回来时点这里。还不行就重启手机，PlugAs 不留任何开机设置，重启一定会恢复。",
-        "Tap here if file transfer or USB debugging didn't come back. If that doesn't help, restart: PlugAs leaves nothing behind, so a restart always does.",
-    )
+    val RECOVER_BODY get() = say("点了还不行就重启手机，重启一定恢复。", "If this doesn't help, restart the phone. That always does.")
     val RECOVER_SHORT get() = say("USB 不正常？点这里恢复", "USB trouble? Restore it")
-    val RECOVER_BUTTON get() = say("恢复手机原来的 USB", "Restore the phone's own USB")
+    val RECOVER_BUTTON get() = say("恢复手机的 USB", "Restore the phone's USB")
     val RECOVERED get() = say("已经恢复成手机原来的 USB。", "The phone's own USB is back.")
     val REPORT_TITLE get() = say("诊断报告", "Diagnostic report")
-    val REPORT_BODY get() = say(
-        "发给开发者就能看出问题在哪。里面没有序列号、账号和文件名，发之前可以自己看一遍。",
-        "It shows the developer where the trouble is. It holds no serial number, account or file name, and you can read it first.",
-    )
+    val REPORT_BODY get() = say("不含序列号、账号和文件名。", "No serial number, account or file names in it.")
+    val REPORT_SHOW get() = say("看内容", "Read it")
     val SHARE get() = say("分享", "Share")
     val COPY get() = say("复制", "Copy")
     val COPIED get() = say("已经复制。", "Copied.")
@@ -430,7 +364,7 @@ object Texts {
     )
 
     // About, for people who found the app on their phone and wonder what it is
-    val TAGLINE get() = say("让手机插上电脑，就变成键盘、鼠标、U 盘和更多设备。", "Connect your phone and it becomes a keyboard, a mouse, a USB drive and more.")
+    val TAGLINE get() = say("手机一插，就是键盘、鼠标、U 盘", "Your phone as a keyboard, a mouse, a USB drive")
     val INTRO get() = say(
         "电脑缺什么，手机就当什么。插根数据线，或者用蓝牙，电脑上不用装任何东西。",
         "Whatever the computer is missing, the phone can be. It takes a cable or Bluetooth, and nothing to install on the computer.",
@@ -476,15 +410,6 @@ object Texts {
         Category.SECURITY -> say("安全", "Security")
     }
 
-    fun describe(c: Category) = when (c) {
-        Category.CONTROL -> say("手机当键鼠、手柄和扫码枪", "Keyboard, mouse, gamepad and more")
-        Category.STORAGE -> say("把手机里的镜像当 U 盘或光盘", "Images on the phone as drives and discs")
-        Category.MEDIA -> say("手机当电脑的镜头和话筒", "The phone's camera and microphone")
-        Category.MUSIC -> say("手机当琴键", "The phone as piano keys")
-        Category.DEVELOP -> say("调试和联网用", "For debugging and networks")
-        Category.SECURITY -> say("登录和读卡", "For sign-ins and cards")
-    }
-
     fun name(k: DeviceKind) = when (k) {
         DeviceKind.KEYBOARD -> say("键盘", "Keyboard")
         DeviceKind.MOUSE -> say("鼠标", "Mouse")
@@ -503,22 +428,19 @@ object Texts {
         DeviceKind.PRINTER -> say("打印机", "Printer")
     }
 
+    /** Empty where the name and the sign say it all. */
     fun describe(k: DeviceKind) = when (k) {
-        DeviceKind.KEYBOARD -> say("打字、快捷键和功能键", "Typing, shortcuts and function keys")
-        DeviceKind.MOUSE -> say("触控板，加音量和播放键", "A touchpad with volume and media keys")
-        DeviceKind.GAMEPAD -> say("双摇杆、方向键和按键", "Two sticks, a D-pad and buttons")
-        DeviceKind.TOUCHSCREEN -> say("手指点哪里，电脑就点哪里", "Touch the computer's screen from here")
-        DeviceKind.SCANNER -> say("用摄像头扫码，直接打进电脑", "Codes go from the camera to the computer")
-        DeviceKind.DISK -> say("把手机里的镜像当 U 盘", "An image on the phone as a drive")
-        DeviceKind.CDROM -> say("放 ISO，用来装系统", "An ISO as a disc, to install systems")
-        DeviceKind.SERIAL -> say("和电脑互发文字，调试用", "Text both ways, for debugging")
+        DeviceKind.TOUCHSCREEN -> say("点哪里，电脑就点哪里", "Tap here, it taps there")
+        DeviceKind.SCANNER -> say("扫码直接打进电脑", "Codes go to the computer")
+        DeviceKind.DISK -> say("用手机里的镜像", "From an image on the phone")
+        DeviceKind.CDROM -> say("放 ISO，装系统", "An ISO, to install systems")
+        DeviceKind.SERIAL -> say("调试用，互发文字", "Text both ways, for debugging")
         DeviceKind.NETWORK -> say("把手机的网络分给电脑", "The phone's internet for the computer")
         DeviceKind.MIDI -> say("在编曲软件里弹琴", "Play in your music software")
-        DeviceKind.SOUND_CARD -> say("电脑用手机收音和放声", "The phone as microphone and speaker")
-        DeviceKind.WEBCAM -> say("电脑开会时用手机镜头", "The phone's camera for calls")
-        DeviceKind.SECURITY_KEY -> say("登录网站时当安全密钥", "Confirms sign-ins on websites")
-        DeviceKind.SMART_CARD -> say("当接触式智能卡读卡器", "Reads smart cards")
+        DeviceKind.SECURITY_KEY -> say("登录网站用", "For sign-ins on websites")
+        DeviceKind.SMART_CARD -> say("接触式智能卡", "For smart cards")
         DeviceKind.PRINTER -> say("接住电脑打印的内容", "Catches what the computer prints")
+        else -> ""
     }
 
     fun reason(r: Reason) = when (r) {
@@ -574,7 +496,11 @@ object Texts {
             "Something else is using this. Only one app at a time can be a Bluetooth keyboard. Close the others, then turn Bluetooth off and on.",
         )
         PlugError.BLUETOOTH_LOST -> say("蓝牙断了：蓝牙被关掉，或者别的 App 接手了。", "Bluetooth ended: it was turned off, or another app took over.")
-        PlugError.NO_SPACE -> say("手机空间不够。新建镜像后至少要剩 1 GB。", "Not enough space. 1 GB has to stay free.")
+        PlugError.NO_SPACE -> say("手机空间不够，至少要留 1 GB。", "Not enough space. 1 GB has to stay free.")
+        PlugError.TAKEN_OVER -> say("手机系统或别的程序抢走了 USB，已经恢复。", "The phone or another app took USB over. It is back to normal.")
+        PlugError.LEFT_ALONE -> say("线拔掉 10 分钟了，已经自动恢复手机的 USB。", "The cable has been out for 10 minutes, so the phone's own USB is back.")
+        PlugError.RESTORED_LATE -> say("手机的 USB 刚刚恢复好了。", "The phone's own USB is back now.")
+        PlugError.HELPER_LOST -> say("后台程序被系统关了，手机的 USB 已经恢复。", "The helper was closed by the system. The phone's own USB is back.")
         PlugError.INTERNAL -> say("出错了。USB 会自动恢复，如果没有，请重启手机。", "Something went wrong. USB comes back by itself; if not, restart the phone.")
     }
 }

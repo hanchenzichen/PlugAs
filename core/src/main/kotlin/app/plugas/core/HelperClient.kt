@@ -24,6 +24,8 @@ class HelperClient(private val process: Process, private val listener: Listener)
         fun onLog(line: String)
         /** The trial time ran out. The phone is back to normal unless [error] says otherwise. */
         fun onTrialOver(error: PlugException?)
+        /** The helper unplugged by itself. After [PlugError.RESTORE_INCOMPLETE] the device is still there. */
+        fun onEnded(why: PlugException)
         /** The helper ended. By then it, or its watchdog, has given the USB port back. */
         fun onClosed()
     }
@@ -152,6 +154,7 @@ class HelperClient(private val process: Process, private val listener: Listener)
                 Wire.EVENT_STALLED -> listener.onStalled(DeviceKind.valueOf(Wire.decodeText(frame.body)))
                 Wire.EVENT_TRIAL_OVER ->
                     listener.onTrialOver(if (frame.body.isEmpty()) null else Wire.decodeError(frame.body))
+                Wire.EVENT_ENDED -> listener.onEnded(Wire.decodeError(frame.body))
                 Wire.EVENT_LOG -> listener.onLog(Wire.decodeText(frame.body))
             }
         }

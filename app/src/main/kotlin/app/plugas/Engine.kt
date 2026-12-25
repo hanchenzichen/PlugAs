@@ -6,11 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import app.plugas.core.CheckReport
 import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
 import app.plugas.core.ImageFile
+import app.plugas.core.LetGo
 import app.plugas.core.PlugError
 import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
@@ -150,6 +152,7 @@ object Engine : Link.Events {
                 current = request
                 phase = Phase.PLUGGED
                 trialEnd = if (request.trialSeconds > 0) SystemClock.elapsedRealtime() + request.trialSeconds * 1000L else 0
+                if (trialEnd != 0L) stayAwake()
                 startService()
                 if (host.isNotEmpty()) connect(host)
             } else {
@@ -233,7 +236,22 @@ object Engine : Link.Events {
         if (phase == Phase.PLUGGED) link.send(kind, data)
     }
 
+    /** Whatever is held down on the computer is let go, for when the app goes out of sight. */
+    fun letGo() {
+        for (kind in current?.kinds.orEmpty()) for (report in LetGo.of(kind)) send(kind, report)
+    }
+
+    /** Keeps the phone awake until the trial is over, so that it ends on time. Android lets go by itself after that. */
+    private fun stayAwake() {
+        val power = app.getSystemService(PowerManager::class.java) ?: return
+        val lock = trialLock ?: power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "plugas:trial").apply { setReferenceCounted(false) }.also { trialLock = it }
+        lock.acquire(trialEnd - SystemClock.elapsedRealtime() + 5000)
+    }
+
+    private var trialLock: PowerManager.WakeLock? = null
+
     private fun finished() {
+        trialLock?.takeIf { it.isHeld }?.release()
         // Bluetooth that never found anyone has nothing to be asked about.
         justUsed = if (way == Way.USB || reached) current?.kinds.orEmpty() else emptySet()
         trialEnd = 0
@@ -328,6 +346,16 @@ object Engine : Link.Events {
         }
     }
 
+    override fun onEnded(why: PlugException) {
+        main.post {
+            if (phase == Phase.PLUGGED) {
+                if (why.code in GONE) finished()
+                error = why
+            }
+            changed()
+        }
+    }
+
     override fun onLog(line: String) {
         synchronized(logLines) {
             logLines.addLast(line)
@@ -342,11 +370,24 @@ object Engine : Link.Events {
                 finished()
             } else if (way == this.way && phase == Phase.PLUGGED) {
                 finished()
-                error = PlugException(if (way == Way.USB) PlugError.INTERNAL else PlugError.BLUETOOTH_LOST, "$way ended")
+                if (way == Way.USB) return@post afterLoss()
+                error = PlugException(PlugError.BLUETOOTH_LOST, "$way ended")
             }
             changed()
         }
     }
+
+    /** The helper's watchdog has most likely done this already. If both were ended, nobody else would. */
+    private fun afterLoss() {
+        phase = Phase.UNPLUGGING
+        run({ usb.recover() }) { ok ->
+            phase = Phase.IDLE
+            if (ok != null) error = PlugException(PlugError.HELPER_LOST, "")
+        }
+    }
+
+    /** After these nothing of ours is plugged in any more. */
+    private val GONE = setOf(PlugError.TAKEN_OVER, PlugError.LEFT_ALONE, PlugError.RESTORED_LATE)
 
     private const val SERIAL_LIMIT = 60_000
     private const val LOG_LINES = 300

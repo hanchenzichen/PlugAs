@@ -146,6 +146,9 @@ class GadgetController(
     private fun pickController(gadgets: List<GadgetInfo>) =
         Controllers.pick(paths, gadgets, controllerHint(), journal.controller())
 
+    /** False if something else disconnected our gadget. */
+    fun holdsPort(): Boolean = GadgetFs.read(File(ours, "UDC")).isNotEmpty()
+
     fun hasLeftovers(): Boolean = plugged == null && GadgetFs.inUse(ours)
 
     fun state(): String {
@@ -244,6 +247,7 @@ class GadgetController(
         if (DeviceKind.CDROM in request.kinds && file.length() !in Images.CD_SIZES) {
             throw PlugException(PlugError.CD_SIZE, "${file.length()} bytes")
         }
+        if (DeviceKind.DISK in request.kinds && image.writable) checkSpace(file)
         // Two writers on one file system would destroy it.
         val target = file.path
         for (g in GadgetFs.list(paths.gadgets)) for (f in GadgetFs.list(File(g, "functions"))) {
@@ -255,6 +259,19 @@ class GadgetController(
             }
         }
         return file
+    }
+
+    /** An image may take less space than its size says. The computer could then fill up the phone. */
+    private fun checkSpace(image: File) {
+        val taken = try {
+            exec(listOf("stat", "-c", "%b %B", image.path)).split(' ').map { it.toLong() }.let { it[0] * it[1] }
+        } catch (e: Exception) {
+            return log("space taken by the image: $e")
+        }
+        val missing = image.length() - taken
+        if (missing > 0 && image.usableSpace - missing < Images.RESERVE) {
+            throw PlugException(PlugError.NO_SPACE, "the image may still grow by $missing bytes")
+        }
     }
 
     private fun build(request: PlugRequest, image: File?) {

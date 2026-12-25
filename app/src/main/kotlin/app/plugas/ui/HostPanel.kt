@@ -2,7 +2,6 @@
 package app.plugas.ui
 
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.Host
@@ -34,14 +33,9 @@ class HostPanel(private val host: MainActivity, private val kit: Kit) {
             if (hosts.isEmpty()) add(text(Texts.HOSTS_NONE).pad(4, 0), 8)
             for (h in hosts) add(line(h, calling && h.address == called), 8)
             add(heading(Texts.HOST_NEW), 24)
-            for ((i, step) in Texts.hostSteps(Engine.phoneName).withIndex()) add(
-                row(
-                    text("${i + 1}", 22f, bold = true).at(LinearLayout.LayoutParams(dp(26), LinearLayout.LayoutParams.WRAP_CONTENT)),
-                    text(step).at(weighted()), gap = 8,
-                ).pad(4, 0), 8,
-            )
-            add(button(Texts.HOST_FIND_ME, Kit.Look.MAIN, R.drawable.ic_bluetooth) { host.beFound() }, 14)
-            add(text(Texts.HOST_AGAIN, 13f, color.faint).pad(4, 0), 14)
+            add(text(Texts.hostHint(Engine.phoneName)).pad(4, 0), 6)
+            add(button(Texts.HOST_FIND_ME, Kit.Look.MAIN, R.drawable.ic_bluetooth) { host.beFound() }, 12)
+            add(button(Texts.HOST_HELP, Kit.Look.PLAIN) { host.message(Texts.HOST_HELP, Texts.HOST_HELP_BODY) }, 10)
             add(space(16), 0)
         }
     }

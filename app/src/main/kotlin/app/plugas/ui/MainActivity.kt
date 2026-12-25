@@ -123,6 +123,7 @@ class MainActivity : Activity() {
         Engine.stopObserving(observer)
         // A key or button must not stay pressed on the computer while the app is out of sight.
         screen?.onLeave()
+        Engine.letGo()
         super.onStop()
     }
 
@@ -354,7 +355,9 @@ class MainActivity : Activity() {
         }
     }
 
-    fun check() {
+    fun askCheck() = ask(Texts.CHECK_TITLE, Texts.CHECK_BODY, null, Choice(Texts.CHECK_BUTTON) { check() }, Choice(Texts.CANCEL))
+
+    private fun check() {
         val kind = Engine.report?.let { checkable(it) }
         if (kind == null) message(Texts.CHECK_TITLE, Texts.CHECK_NONE) else Engine.check(kind)
     }
@@ -538,6 +541,13 @@ class Store(private val prefs: SharedPreferences) {
         get() = prefs.getString("last-delay", "").orEmpty()
         set(v) = prefs.edit().putString("last-delay", v).apply()
 
+    /** True the first few times. Who has used a thing that often knows how it goes. */
+    fun stillNew(what: String): Boolean {
+        val times = prefs.getInt("seen-$what", 0)
+        if (times < NEW_TIMES) prefs.edit().putInt("seen-$what", times + 1).apply()
+        return times < NEW_TIMES
+    }
+
     var pointerSpeed: Int
         get() = prefs.getInt("pointer-speed", 50)
         set(v) = prefs.edit().putInt("pointer-speed", v).apply()
@@ -574,6 +584,7 @@ class Store(private val prefs: SharedPreferences) {
     }
 
     companion object {
+        private const val NEW_TIMES = 3
         const val GOOD = "good"
         const val BAD = "bad"
     }

@@ -32,6 +32,9 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 10. The Bluetooth descriptor never changes for a paired device: the other end remembers it. A change means everyone has to pair again, so say so in the release notes.
 11. Never search for Bluetooth devices and never confirm a pairing. No Bluetooth address or name goes into the diagnostic report.
 
+12. Every way in which something can go wrong has a line in `docs/PROTECTION.md`: what protects the user, and how that was tried. A new device or connection adds its lines there and, where a virtual machine can break it, a check in `lab/ProtectionLab.kt`.
+13. Few words on the screens. What an icon, a place or a colour already says is not written; long explanations open with a tap. The untested notice, why root is needed, the trial, ejecting a drive, and reasons with the next step always stay.
+
 ## Proven, documented only, needs a phone
 - Proven in the lab (kernels 5.15, 6.8 and 7.0): detection, switching and going back, the 30-second trial, the self-check, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
 - Proven in the lab too: touch screen, scanner as a keyboard, delay measurement, 24 of the 31 keyboard layouts (typed on a Linux console; needs `apt install kbd console-data`). `DeviceKind.pluggable` lists what the helper can plug in, `Stage.BUILT_IN` what the app offers.
@@ -43,7 +46,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (`LAB_PART=wireless` for Bluetooth alone), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (`LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

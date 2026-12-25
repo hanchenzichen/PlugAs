@@ -45,6 +45,9 @@ interface Link {
 
         /** The trial time ran out. The phone is back to normal unless [error] says otherwise. */
         fun onTrialOver(error: PlugException?)
+
+        /** The device was unplugged, and nobody asked for it. */
+        fun onEnded(why: PlugException)
         fun onLog(line: String)
 
         /** The link ended by itself, and nothing is plugged in through it any more. */
@@ -125,6 +128,8 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
     override fun onStalled(kind: DeviceKind) = events.onStalled()
 
     override fun onTrialOver(error: PlugException?) = events.onTrialOver(error)
+
+    override fun onEnded(why: PlugException) = events.onEnded(why)
 
     override fun onLog(line: String) = events.onLog(line)
 

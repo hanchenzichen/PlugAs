@@ -4,6 +4,7 @@
 # Needs: apt install qemu-system-x86 dosfstools, a JDK, an empty folder /config, and tools/run-tests.sh run once.
 # Usage: lab/run.sh <bzImage from lab/build-kernel.sh>...   Several kernels run two at a time.
 #        LAB_PART=wireless lab/run.sh ...                   Only what goes over Bluetooth.
+#        LAB_PART=protection lab/run.sh ...                 Only what docs/PROTECTION.md lists.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab
 java -cp "$cache/kotlinc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -jvm-target 1.8 \
