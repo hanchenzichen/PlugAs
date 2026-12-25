@@ -17,7 +17,6 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -25,6 +24,7 @@
 #include <linux/usb/g_uvc.h>
 #include <linux/usb/video.h>
 #include <linux/videodev2.h>
+#include "kernel.h"
 
 #define SIZES 8
 #define BUFFERS 4
@@ -373,7 +373,10 @@ int main(int argc, char **argv)
 		for (int i = 0; i < buffer_count; i++) waiting |= buffers[i].busy;
 		p[1].events = POLLPRI | (waiting ? POLLOUT : 0);
 		p[0].revents = p[1].revents = 0;
-		if (poll(p, 2, -1) < 0) continue;
+		if (wait_for(p, 2, -1) < 0) {
+			if (errno == EINTR) continue;
+			fail("wait");
+		}
 		/* The camera was taken out of the gadget. Nothing comes from here any more. */
 		if (p[1].revents & POLLHUP) return 1;
 		if (p[1].revents & POLLPRI) events();

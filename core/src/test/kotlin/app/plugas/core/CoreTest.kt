@@ -144,7 +144,7 @@ class CoreTest {
     }
 
     @Test fun everyCombinationLooksDifferentToWindows() {
-        val kinds = DeviceKind.builtIn
+        val kinds = DeviceKind.pluggable
         val seen = HashSet<Int>()
         for (bits in 1 until (1 shl kinds.size)) {
             val r = GadgetController.revision(kinds.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet())

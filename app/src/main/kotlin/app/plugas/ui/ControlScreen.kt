@@ -24,6 +24,7 @@ import app.plugas.core.DeviceKind
 class ControlScreen(host: MainActivity) : Screen(host) {
     private val kinds = Engine.current?.kinds.orEmpty().sorted()
     private val wireless = Engine.way == Way.BLUETOOTH
+    private val direct = Engine.way == Way.DIRECT
     private val panels = HashMap<DeviceKind, Panel>()
     private var active: DeviceKind = host.prefer?.takeIf { it in kinds } ?: kinds.firstOrNull() ?: DeviceKind.MOUSE
     override var kit: Kit = kitFor(active)
@@ -44,8 +45,13 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         open(active)
     }
 
-    /** Over Bluetooth, and nobody is connected yet. */
-    val alone get() = wireless && Engine.linkState != LinkState.CONNECTED
+    /** Without a cable, and nobody is connected yet. */
+    val alone get() = wireless && Engine.linkState != LinkState.CONNECTED || direct && Engine.linkState == LinkState.WAITING && Engine.guest == null
+
+    /** The computer's picture has the whole screen. What is above it otherwise comes and goes with a tap. */
+    private var stage = false
+    private val hideBar = Runnable { showBar(false) }
+    private var bar: View? = null
 
     private fun kitFor(kind: DeviceKind) = Kit(host, Palette.full(host.night, Tone.of(kind)))
 
@@ -66,14 +72,38 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         active = kind
         kit = kitFor(kind)
         hosts?.release()
-        hosts = if (alone) HostPanel(host, kit) else null
+        hosts = if (wireless && alone) HostPanel(host, kit) else null
         val content = hosts?.view ?: panels.getOrPut(kind) { Panel.create(host, kit, kind, kinds) { go(it) } }.view
         (content.parent as? ViewGroup)?.removeView(content)
         root.removeAllViews()
+        root.removeCallbacks(hideBar)
+        bar = null
+        stage = direct && Engine.linkState == LinkState.CONNECTED
+        if (direct) {
+            host.fill(stage)
+            host.turn(if (stage) true else null)
+        }
+        if (stage) return openStage(content)
         root.addView(with(kit) {
             if (low || hosts != null) column(top(), trial(), stalled(), content.at(fill()))
             else column(top(), trial(), stalled(), tabs(), content.at(fill()))
         })
+    }
+
+    private fun openStage(content: View) {
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val over = with(kit) { column(top(), trial(), stalled()).apply { setBackgroundColor(color.background and 0x00FFFFFF or 0xE6000000.toInt()) } }
+        root.addView(over, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bar = over
+        content.setOnClickListener { showBar(bar?.visibility != View.VISIBLE) }
+        showBar(true)
+    }
+
+    /** Goes away again by itself. */
+    private fun showBar(on: Boolean) {
+        root.removeCallbacks(hideBar)
+        bar?.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) root.postDelayed(hideBar, BAR_MS)
     }
 
     private fun top() = with(kit) {
@@ -81,7 +111,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         val title = text(names, if (low || names.length > 12) 19f else 27f, bold = true).apply { isAccessibilityHeading = true }
         status = text("", if (low) 13f else 14f)
         cable = CableView(host, color.text, if (color.isDark) 0xFF7CFFB2.toInt() else color.text, color.text and 0x00FFFFFF or 0x4D000000)
-        val sign = if (wireless) icon(R.drawable.ic_bluetooth, color.text, 20) else cable.at(LinearLayout.LayoutParams(dp(34), dp(20)))
+        val sign = if (wireless || direct) icon(if (direct) R.drawable.ic_tv else R.drawable.ic_bluetooth, color.text, 20) else cable.at(LinearLayout.LayoutParams(dp(34), dp(20)))
         val state = row(sign, status.at(weighted()), gap = 8)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
@@ -89,7 +119,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
             val now = host.resources.configuration
             host.turn(now.screenWidthDp <= now.screenHeightDp)
         }
-        val out = button(if (wireless) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
+        val out = button(if (wireless || direct) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
         if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), turn, out, gap = 8).pad(Kit.EDGE, 2)
         else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
     }
@@ -132,12 +162,18 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     override fun refresh() {
         // Again after coming back, because leaving clears it.
         host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (alone != (hosts != null)) {
+        if (wireless && alone != (hosts != null) || stage != (direct && Engine.linkState == LinkState.CONNECTED)) {
             panels[active]?.release()
             open(active)
         }
         status.text = when {
-            Engine.phase == Phase.UNPLUGGING -> if (wireless) Texts.CLOSING_BLUETOOTH else Texts.UNPLUGGING
+            Engine.phase == Phase.UNPLUGGING -> Texts.closing(Engine.way)
+            direct -> when {
+                Engine.linkState == LinkState.CONNECTED -> Texts.SCREEN_SHOWING
+                Engine.linkState == LinkState.NEGOTIATING -> Texts.BT_CALLING
+                Engine.guest != null -> Texts.SCREEN_ASKING
+                else -> Texts.SCREEN_WAITING
+            }
             wireless -> when (Engine.linkState) {
                 LinkState.CONNECTED -> Texts.connected(Engine.hostName)
                 LinkState.NEGOTIATING -> Texts.BT_CALLING
@@ -174,14 +210,22 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     /** Nothing stays pressed while a question covers the controls. A camera goes on. */
     fun letGo() {
-        if (active != DeviceKind.SCANNER && active != DeviceKind.WEBCAM) panels[active]?.release()
+        if (active !in UNTOUCHED) panels[active]?.release()
         Engine.letGo()
     }
 
     override fun onLeave() {
         root.removeCallbacks(tick)
+        root.removeCallbacks(hideBar)
+        if (stage) host.fill(false)
         hosts?.release()
         for (p in panels.values) p.release()
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private companion object {
+        /** Nothing is held down in these, and they go on while a question is open. */
+        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SCREEN)
+        const val BAR_MS = 4000L
     }
 }

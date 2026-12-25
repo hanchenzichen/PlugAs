@@ -3,6 +3,7 @@ package app.plugas.ui
 
 import app.plugas.Host
 import app.plugas.Radio
+import app.plugas.Way
 import app.plugas.core.Category
 import app.plugas.core.CheckStep
 import app.plugas.core.ComboProblem
@@ -36,12 +37,13 @@ object Texts {
     val UNPLUG get() = say("断开", "Unplug")
     val REFRESH get() = say("刷新", "Refresh")
     val SEND get() = say("发送", "Send")
+    val OPEN get() = say("打开", "Open")
     fun list(items: List<String>) = items.joinToString(say("、", ", "))
     fun names(kinds: Collection<DeviceKind>) = list(kinds.sorted().map { name(it) })
 
     // First start
     val ROOT_TITLE get() = say("用 USB 要先给 root", "USB takes root")
-    val ROOT_BODY get() = say("只用来换 USB 身份，断开或重启就复原。", "Only to change what the phone is on USB. Unplugging or a restart undoes it.")
+    val ROOT_BODY get() = say("只用来换 USB 身份和打开副屏，断开或重启就复原。", "Only to change what the phone is on USB, and for the second screen. Unplugging or a restart undoes it.")
     val ROOT_BUTTON get() = say("授权并检测", "Allow and check")
     val ROOT_REFUSED get() = say(
         "没拿到 root，USB 没有动过。到 root 管理器里允许 PlugAs，再点一次。",
@@ -51,8 +53,16 @@ object Texts {
     val ROOT_ASKING get() = say("正在等 root 授权", "Waiting for root")
     val SCANNING get() = say("正在检测这台手机", "Checking this phone")
     val CHECKING get() = say("正在体检，先别拔线", "Self-check. Keep the cable in")
-    val PLUGGING get() = say("正在切换 USB", "Switching USB")
-    val UNPLUGGING get() = say("正在恢复 USB", "Giving USB back")
+    fun opening(way: Way) = when (way) {
+        Way.USB -> say("正在切换 USB", "Switching USB")
+        Way.BLUETOOTH -> say("正在打开蓝牙键鼠", "Getting Bluetooth ready")
+        Way.DIRECT -> say("正在打开副屏", "Opening the second screen")
+    }
+    fun closing(way: Way) = when (way) {
+        Way.USB -> say("正在恢复 USB", "Giving USB back")
+        Way.BLUETOOTH -> say("正在断开蓝牙", "Disconnecting Bluetooth")
+        Way.DIRECT -> say("正在关掉副屏", "Closing the second screen")
+    }
 
     // Start screen
     val NOW_NORMAL get() = say("现在是普通手机", "Just a phone for now")
@@ -85,7 +95,7 @@ object Texts {
     val START get() = say("开始用", "Start")
     val RESCAN get() = say("重新检测", "Check again")
     fun cant(kind: DeviceKind) = say("${name(kind)}：用不了", "${name(kind)}: not possible")
-    fun cantBody(r: Reason) = say(
+    fun cantBody(r: Reason) = if (r == Reason.OLD_ANDROID || r == Reason.NO_DIRECT) say("${reason(r)}。", "${reason(r)}.") else say(
         "${reason(r)}。要换手机的内核才可能支持。",
         "${reason(r)}. Only another kernel could change that.",
     )
@@ -123,8 +133,6 @@ object Texts {
         Radio.CLOSED -> say("蓝牙键鼠：厂商没有开放", "Bluetooth keyboard: left out by the maker")
         Radio.OPEN -> say("蓝牙键鼠：这台手机开放了，不用 root", "Bluetooth keyboard: possible here, without root")
     }
-    val CONNECTING_BLUETOOTH get() = say("正在打开蓝牙键鼠", "Getting Bluetooth ready")
-    val CLOSING_BLUETOOTH get() = say("正在断开蓝牙", "Disconnecting Bluetooth")
     val BT_WAITING get() = say("选一台设备", "Pick a device")
     val BT_CALLING get() = say("正在连接", "Connecting")
     fun connected(name: String) = say("已连上 $name", "Connected to $name")
@@ -212,6 +220,7 @@ object Texts {
     val EJECT_DONE get() = say("弹出了，断开", "Ejected, unplug")
     fun leaveTitle(kinds: Collection<DeviceKind>) = say("退出${names(kinds)}？", "Leave ${names(kinds)}?")
     val LEAVE_BODY get() = say("手机会恢复原来的 USB。", "The phone gets its own USB back.")
+    val LEAVE_SCREEN get() = say("电脑上的副屏会断开。", "The computer loses this screen.")
     val LEAVE_AIR get() = say("蓝牙会断开。", "Bluetooth disconnects.")
     val LEAVE_DRIVE get() = say("先在电脑上弹出 U 盘，不然里面的文件可能损坏。", "Eject the drive on the computer first, or its files can be damaged.")
     val LEAVE get() = say("退出", "Leave")
@@ -250,9 +259,12 @@ object Texts {
 
     // Notification
     val NOTIFICATION_CHANNEL get() = say("正在当别的设备", "Phone is another device")
-    val NOTIFICATION_TITLE get() = say("手机正在当别的 USB 设备", "The phone is another USB device")
-    val NOTIFICATION_BLUETOOTH_TITLE get() = say("手机正在当蓝牙键鼠", "The phone is a Bluetooth device")
-    val NOTIFICATION_BLUETOOTH_TEXT get() = say("用完点“断开”", "Tap Disconnect when you're done")
+    fun notificationTitle(way: Way) = when (way) {
+        Way.USB -> say("手机正在当别的 USB 设备", "The phone is another USB device")
+        Way.BLUETOOTH -> say("手机正在当蓝牙键鼠", "The phone is a Bluetooth device")
+        Way.DIRECT -> say("手机正在当副屏", "The phone is a second screen")
+    }
+    val NOTIFICATION_WIRELESS_TEXT get() = say("用完点“断开”", "Tap Disconnect when you're done")
     val NOTIFICATION_TEXT get() = say("用完点“断开”，USB 调试和传文件就回来", "Unplug to get USB debugging and file transfer back")
 
     // Keyboard
@@ -355,6 +367,33 @@ object Texts {
     val WEBCAM_SWITCH get() = say("换前后摄像头", "Front or back camera")
     val WEBCAM_ZOOM get() = say("放大", "Zoom")
 
+    // Second screen
+    val WIFI_PERMISSION_TITLE get() = say("需要附近设备权限", "Nearby devices permission")
+    val WIFI_PERMISSION_BODY get() = say(
+        "用来让电脑直接连上这部手机。不搜索、不定位，也不连互联网。",
+        "So that the computer can connect straight to this phone. No searching, no location, no internet.",
+    )
+    val SCREEN_WAITING get() = say("等电脑连过来", "Waiting for the computer")
+    val SCREEN_ASKING get() = say("有电脑想连", "A computer wants to connect")
+    val SCREEN_SHOWING get() = say("正在显示电脑的画面", "Showing the computer's picture")
+    val SCREEN_STEP_KEYS get() = say("电脑上按 Win + K", "Press Win + K on the computer")
+    val SCREEN_STEP_KEYS_NOTE get() = say("两边都要打开 Wi-Fi，不用连同一个", "Wi-Fi on at both ends, any network or none")
+    fun screenStepPick(phone: String) = if (phone.isEmpty()) say("在列表里点这部手机", "Pick this phone in the list") else say("在列表里点“$phone”", "Pick “$phone” in the list")
+    val SCREEN_STEP_AGREE get() = say("回到手机上点允许", "Agree on the phone")
+    val SCREEN_EXTEND get() = say("想当第二块屏，连上后在电脑上按 Win + P，选“扩展”。", "For a screen of its own, press Win + P on the computer once connected and pick Extend.")
+    val SCREEN_HELP get() = say("电脑上找不到？", "Not in the list?")
+    val SCREEN_HELP_BODY get() = say(
+        "先确认电脑的 Wi-Fi 开着。还找不到，就换一种方式让电脑找。\n\n列表里有却连不上，多半是电脑的显卡或无线网卡不支持无线显示。",
+        "Check that Wi-Fi is on at the computer. If the phone still isn't there, let the computer find it another way.\n\nListed but it won't connect: the computer's graphics or Wi-Fi probably can't do wireless displays.",
+    )
+    val SCREEN_OTHER_WAY get() = say("换一种方式", "Try the other way")
+    val SCREEN_SEARCHABLE get() = say("已换成另一种方式，在电脑上重新按 Win + K", "Other way in use. Press Win + K again")
+    fun screenGuest(name: String) = if (name.isEmpty()) say("一台电脑想用这块屏", "A computer wants this screen") else say("“$name”想用这块屏", "“$name” wants this screen")
+    val SCREEN_GUEST_BODY get() = say("不是你的电脑就拒绝。", "Refuse if it isn't yours.")
+    val SCREEN_ALLOW get() = say("允许", "Allow")
+    val SCREEN_REFUSE get() = say("拒绝", "Refuse")
+    val SCREEN_TAP get() = say("电脑的画面，点一下显示按钮", "The computer's picture. Tap for the buttons")
+
     // Serial and MIDI
     val SERIAL_INPUT get() = say("发给电脑的文字", "Text for the computer")
     val SERIAL_HINT get() = say("电脑上打开 COM 口，波特率随意。", "Open the COM port on the computer, at any speed.")
@@ -389,14 +428,15 @@ object Texts {
         "Whatever the computer is missing, the phone can be. It takes a cable or Bluetooth, and nothing to install on the computer.",
     )
     val WHY_ROOT get() = say(
-        "为什么要 root：手机插在电脑上是什么设备，由安卓系统决定，普通 App 改不了。PlugAs 只用 root 做这件事，断开或重启就恢复原样。走蓝牙不需要 root。",
-        "Why root: Android decides what the phone is on USB, and normal apps can't change it. PlugAs uses root for that only. Unplugging or a restart undoes it. Bluetooth needs no root.",
+        "为什么要 root：手机插在电脑上是什么设备，由安卓系统决定，普通 App 改不了。PlugAs 用 root 做这件事，还有打开副屏时告诉系统的 Wi-Fi“这是一块屏幕”。断开或重启就恢复原样。走蓝牙不需要 root。",
+        "Why root: Android decides what the phone is on USB, and normal apps can't change it. PlugAs uses root for that, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it. Bluetooth needs no root.",
     )
     val ABOUT_USES get() = say("能帮你做什么", "What it is good for")
     val ABOUT_USE_LIST get() = listOf(
         DeviceKind.KEYBOARD to say("键盘坏了，或者躺着操控电脑", "The keyboard broke, or the sofa is more comfortable"),
         DeviceKind.DISK to say("手边没有 U 盘，也能给电脑装系统", "Install a system without a USB stick at hand"),
         DeviceKind.SCANNER to say("盘点、记快递，扫到就进表格", "Stock and parcels go straight into a table"),
+        DeviceKind.SCREEN to say("电脑多一块屏，不用接线", "One more screen for the computer, without a cable"),
         DeviceKind.MOUSE to say("遥控器找不到了，手机走蓝牙操控电视", "The remote is gone: steer the TV over Bluetooth"),
         DeviceKind.GAMEPAD to say("朋友来了，手机就是第二个手柄", "A second gamepad when a friend drops by"),
     )
@@ -409,8 +449,8 @@ object Texts {
     )
     val ABOUT_SAFE get() = say("放心用", "Good to know")
     val ABOUT_SAFE_BODY get() = say(
-        "没有联网权限，不会自己往外发任何东西；蓝牙不搜索周围，配对要两边都同意。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
-        "No internet permission, so nothing is sent by itself. Bluetooth never searches around you, and both sides agree to pair. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
+        "没有联网权限，不会自己往外发任何东西；副屏会用到本机无线直连，不连互联网；蓝牙不搜索周围，配对要两边都同意。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
+        "No internet permission, so nothing is sent by itself. The second screen uses this phone's direct Wi-Fi, not the internet. Bluetooth never searches around you, and both sides agree to pair. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
     )
     val ABOUT_LINKS get() = say("联系和参与", "Contact")
     val LINK_REPO get() = say("GitHub 仓库", "GitHub repository")
@@ -440,6 +480,7 @@ object Texts {
         DeviceKind.SERIAL -> say("串口", "Serial port")
         DeviceKind.NETWORK -> say("网卡", "Network")
         DeviceKind.MIDI -> say("MIDI 琴键", "MIDI keys")
+        DeviceKind.SCREEN -> say("副屏", "Second screen")
         DeviceKind.SOUND_CARD -> say("麦克风和音箱", "Sound card")
         DeviceKind.WEBCAM -> say("摄像头", "Webcam")
         DeviceKind.SECURITY_KEY -> say("安全密钥", "Security key")
@@ -453,6 +494,7 @@ object Texts {
         DeviceKind.SCANNER -> say("扫码直接打进电脑", "Codes go to the computer")
         DeviceKind.DISK -> say("用手机里的镜像", "From an image on the phone")
         DeviceKind.CDROM -> say("放 ISO，装系统", "An ISO, to install systems")
+        DeviceKind.SCREEN -> say("走 Wi-Fi，电脑按 Win+K", "Over Wi-Fi, Win+K on the computer")
         DeviceKind.SERIAL -> say("调试用，互发文字", "Text both ways, for debugging")
         DeviceKind.NETWORK -> say("把手机的网络分给电脑", "The phone's internet for the computer")
         DeviceKind.MIDI -> say("在编曲软件里弹琴", "Play in your music software")
@@ -471,6 +513,8 @@ object Texts {
         Reason.HID_SLOTS_FULL -> say("4 个键鼠类名额被别的程序占满了", "Other programs use all 4 input slots")
         Reason.PROBE_CRASHED -> say("上次检测它时手机重启了，已跳过", "The phone restarted while testing it, so it is skipped")
         Reason.GADGET_REFUSED -> say("手机厂商的内核不让新建 USB 设备", "The maker's kernel refuses new USB devices")
+        Reason.NO_DIRECT -> say("这台设备没有 Wi-Fi 直连", "This device has no Wi-Fi Direct")
+        Reason.OLD_ANDROID -> say("要安卓 13 以上", "Takes Android 13 or newer")
         Reason.PROBE_FAILED -> say("检测时内核报错，不确定能不能用", "The kernel reported an error, so it may not work")
     }
 
@@ -515,6 +559,14 @@ object Texts {
             "Something else is using this. Only one app at a time can be a Bluetooth keyboard. Close the others, then turn Bluetooth off and on.",
         )
         PlugError.BLUETOOTH_LOST -> say("蓝牙断了：蓝牙被关掉，或者别的 App 接手了。", "Bluetooth ended: it was turned off, or another app took over.")
+        PlugError.WIFI_OFF -> say("Wi-Fi 没有打开。打开就行，不用连上网络。", "Wi-Fi is off. It only has to be on, not connected.")
+        PlugError.WIFI_DENIED -> say("没有“附近的设备”权限。请在系统设置里允许 PlugAs 使用。", "“Nearby devices” isn't allowed. Let PlugAs use it in the settings.")
+        PlugError.WIFI_BUSY -> say("别的 App 正在用 Wi-Fi 直连，先关掉它，例如投屏或互传。", "Another app is using Wi-Fi Direct. Close it first, for example casting or file sharing.")
+        PlugError.WIFI_FAILED -> say("Wi-Fi 直连打不开。关掉热点，把 Wi-Fi 关开一次再试。", "Wi-Fi Direct didn't start. Turn the hotspot off, and Wi-Fi off and on, then try again.")
+        PlugError.SCREEN_REFUSED -> say("这台手机的系统不让当无线显示器。Wi-Fi 没有变化。把诊断报告发来能帮上忙。", "This phone's system refuses to be a wireless display. Wi-Fi is unchanged. A diagnostic report would help.")
+        PlugError.SCREEN_LOST -> say("副屏断了：Wi-Fi 被关掉，或者后台程序被系统关了。", "The second screen ended: Wi-Fi was turned off, or the system closed the helper.")
+        PlugError.SCREEN_NO_PICTURE -> say("这台手机放不出电脑发来的画面。把诊断报告发来能帮上忙。", "This phone can't show what the computer sends. A diagnostic report would help.")
+        PlugError.SCREEN_AWAY -> say("离开副屏超过 1 分钟，已经断开。", "The second screen was out of sight for a minute, so it was closed.")
         PlugError.NO_SPACE -> say("手机空间不够，至少要留 1 GB。", "Not enough space. 1 GB has to stay free.")
         PlugError.TAKEN_OVER -> say("手机系统或别的程序抢走了 USB，已经恢复。", "The phone or another app took USB over. It is back to normal.")
         PlugError.LEFT_ALONE -> say("线拔掉 10 分钟了，已经自动恢复手机的 USB。", "The cable has been out for 10 minutes, so the phone's own USB is back.")

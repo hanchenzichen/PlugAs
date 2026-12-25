@@ -21,8 +21,13 @@ class Paths(
     val media: File = File("/data/media/0"),
     /** The folder of the programs in the APK. */
     val programs: File = File("/nowhere"),
+    val networks: File = File("/sys/class/net"),
+    /** Starts the part of the second screen that speaks with Android's Wi-Fi. It finds the APK as this process did. */
+    val screenGate: List<String> = listOf("/system/bin/app_process", "/system/bin", "--nice-name=plugas_screen", "app.plugas.WfdGate"),
 ) {
     val plugcam get() = File(programs, "libplugcam.so")
+    val plugscreen get() = File(programs, "libplugscreen.so")
+    val plugshell get() = File(programs, "libplugshell.so")
 }
 
 /**

@@ -25,15 +25,16 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **Counting stock, noting parcels:** scan a code and it is typed into the table on the computer.
 - **The remote is gone:** over Bluetooth the phone is a keyboard and a touchpad for TVs, tablets and computers, without root.
 - **One gamepad short:** the phone is the second one.
+- **One screen short:** press Win + K on the computer and the phone is a wireless second screen, without a cable and without sharing a Wi-Fi network.
 - **Broken webcam:** the phone is the camera for your meeting, front or back, over the USB cable.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
 
 - **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks.
-- **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this only, and unplugging or a restart undoes it.
+- **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
 
 ## Getting started
 
@@ -43,7 +44,8 @@ For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and
 2. **Look:** open the app and allow root. It tells you what this phone can be, and why not where it can't.
 3. **Check:** connect the computer and tap “Self-check”. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
 4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Keep it”.
-5. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
+5. **As a second screen:** this takes Android 13 or later, root, and Wi-Fi in the computer. Tap Second screen under Media and follow the three steps on the phone.
+6. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
@@ -61,6 +63,7 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
+| Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; no touch from the phone yet, and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, sound in unit tests only, the phone's Wi-Fi and Windows not tried | Untested |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 

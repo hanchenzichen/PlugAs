@@ -9,6 +9,7 @@ import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.R
+import app.plugas.Way
 import app.plugas.core.DeviceKind
 import app.plugas.core.DiskImage
 import app.plugas.core.ImageFile
@@ -35,7 +36,7 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
             add(header(if (cdrom) Texts.PICK_CD else Texts.PICK_DISK) { host.goBack() }, 0)
             val images = Engine.images
             if (images == null || creating || Engine.phase == Phase.PLUGGING) {
-                val what = if (creating) Texts.IMAGES_CREATING else if (images == null) Texts.IMAGES_LOADING else Texts.PLUGGING
+                val what = if (creating) Texts.IMAGES_CREATING else if (images == null) Texts.IMAGES_LOADING else Texts.opening(Way.USB)
                 add(card(row(ProgressBar(host).apply { indeterminateTintList = ColorStateList.valueOf(color.accent) }.at(LinearLayout.LayoutParams(dp(32), dp(32))), text(what, 16f), gap = 14)), 12)
                 return
             }

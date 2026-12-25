@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.core
 
+import app.plugas.core.screen.ScreenHost
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -40,6 +41,7 @@ class RootHelper(
         log = ::log,
     )
     private val channels = HashMap<DeviceKind, Port>()
+    private val screen = ScreenHost(paths, ::log) { event(Wire.EVENT_DATA, Wire.encodeData(DeviceKind.SCREEN, it)) }
 
     /** Nodes that would not close. While one is left, its gadget must not be deleted. */
     private val stuck = ArrayList<Port>()
@@ -86,18 +88,21 @@ class RootHelper(
             // The app closed the pipe, was stopped or crashed.
         } finally {
             running = false
+            // USB first: it is what the phone misses most.
             try {
                 synchronized(switching) { if (controller.plugged != null) unplug() }
             } catch (e: PlugException) {
                 // The watchdog is still armed and takes over as soon as this process ends.
                 System.err.println("PlugAs: ${e.message}")
             }
+            screen.close()
         }
     }
 
     private fun handle(frame: Wire.Frame) {
         if (frame.type == Wire.SEND) {
             val (kind, data) = Wire.decodeData(frame.body)
+            if (kind == DeviceKind.SCREEN) return screen.send(data)
             synchronized(channels) { channels[kind] }?.send(data)
             return
         }
@@ -139,6 +144,22 @@ class RootHelper(
         }
         Wire.FORGET -> {
             journal.forgetCrashes()
+            ByteArray(0)
+        }
+        Wire.SCREEN_OPEN -> {
+            screen.open(Wire.decodeText(frame.body))
+            ByteArray(0)
+        }
+        Wire.SCREEN_JOIN -> {
+            Wire.reader(frame.body).run { screen.join(readUTF(), readUTF(), readInt()) }
+            ByteArray(0)
+        }
+        Wire.SCREEN_LEAVE -> {
+            screen.leave()
+            ByteArray(0)
+        }
+        Wire.SCREEN_CLOSE -> {
+            screen.close()
             ByteArray(0)
         }
         Wire.LIST_IMAGES -> Wire.encodeImages(Images.find(paths))

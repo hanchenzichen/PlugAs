@@ -38,7 +38,7 @@ enum class Phase { IDLE, SCANNING, CHECKING, PLUGGING, PLUGGED, UNPLUGGING }
  * The app's single source of truth. The screens only read it and call it from the main thread; all
  * waiting for the other end happens on one background thread, so steps can't overtake each other.
  */
-object Engine : Link.Events {
+object Engine : ScreenLink.Events {
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "engine") }
@@ -65,7 +65,22 @@ object Engine : Link.Events {
         private set
     var linkState = LinkState.WAITING
         private set
-    private val link: Link get() = if (way == Way.USB) usb else bluetooth
+    private val link: Link get() = when (way) {
+        Way.USB -> usb
+        Way.BLUETOOTH -> bluetooth
+        Way.DIRECT -> checkNotNull(screen)
+    }
+
+    /** The phone as a second screen. Null where that can't be. */
+    var screen: ScreenLink? = null
+        private set
+
+    /** A computer that waits for an answer before its picture may come. */
+    var guest: ScreenGuest? = null
+        private set
+
+    /** Set while the last computer is gone and the next one can't come yet. */
+    private var turning = false
 
     /** Whether this phone can be a Bluetooth keyboard. */
     var radio = Radio.UNKNOWN
@@ -105,6 +120,7 @@ object Engine : Link.Events {
                 changed()
             }
         }
+        if (ScreenLink.possible(context)) screen = ScreenLink(context, usb, this)
     }
 
     fun observe(observer: () -> Unit) {
@@ -151,6 +167,7 @@ object Engine : Link.Events {
         serialText.setLength(0)
         serialDecoder = Utf8Stream()
         stalled = false
+        guest = null
         run({ link.plug(request) }) { ok ->
             if (by == Way.BLUETOOTH && ok != null) radio = Radio.OPEN
             if (ok != null) {
@@ -197,6 +214,39 @@ object Engine : Link.Events {
     /** Calls a Bluetooth device while this phone is a keyboard or the like. */
     fun connect(host: String) {
         if (phase == Phase.PLUGGED && way == Way.BLUETOOTH) run({ bluetooth.connect(host) }) {}
+    }
+
+    /** Lets the computer in that waits at the door of the second screen, or sends it away. */
+    fun answer(yes: Boolean) {
+        if (guest == null) return
+        guest = null
+        if (yes) linkState = LinkState.NEGOTIATING
+        run({ screen?.answer(yes) }) { ok -> if (ok == null) nextGuest() }
+    }
+
+    /** The other way of being found, for computers that don't list this phone. */
+    fun searchScreenOtherWay() {
+        if (phase == Phase.PLUGGED && way == Way.DIRECT && linkState == LinkState.WAITING) run({ screen?.again(otherWay = true) }) {}
+    }
+
+    private fun nextGuest() {
+        if (phase != Phase.PLUGGED || way != Way.DIRECT || turning) return
+        turning = true
+        guest = null
+        linkState = LinkState.WAITING
+        run({ screen?.again() }) { turning = false }
+    }
+
+    /** A second screen out of sight is no use, and nothing should listen that nobody sees. A short look elsewhere is fine. */
+    fun outOfSight(gone: Boolean) {
+        main.removeCallbacks(leaveScreen)
+        if (gone && phase == Phase.PLUGGED && way == Way.DIRECT) main.postDelayed(leaveScreen, AWAY_MS)
+    }
+
+    private val leaveScreen = Runnable {
+        if (phase != Phase.PLUGGED || way != Way.DIRECT) return@Runnable
+        error = PlugException(PlugError.SCREEN_AWAY, "")
+        unplug()
     }
 
     /** The user says that the device works, so it stays. */
@@ -259,6 +309,8 @@ object Engine : Link.Events {
         feed.ask(null)
         trialLock?.takeIf { it.isHeld }?.release()
         // Bluetooth that never found anyone has nothing to be asked about.
+        guest = null
+        main.removeCallbacks(leaveScreen)
         justUsed = if (way == Way.USB || reached) current?.kinds.orEmpty() else emptySet()
         trialEnd = 0
         current = null
@@ -333,6 +385,21 @@ object Engine : Link.Events {
         }
     }
 
+    override fun onGuest(guest: ScreenGuest?) {
+        main.post {
+            if (phase != Phase.PLUGGED && phase != Phase.PLUGGING || way != Way.DIRECT) return@post
+            this.guest = guest
+            changed()
+        }
+    }
+
+    override fun onGone(why: String) {
+        main.post {
+            if (screen?.player?.broken == true) error = PlugException(PlugError.SCREEN_NO_PICTURE, why)
+            nextGuest()
+        }
+    }
+
     override fun onStalled() {
         main.post {
             stalled = true
@@ -381,6 +448,12 @@ object Engine : Link.Events {
             } else if (way == this.way && phase == Phase.PLUGGED) {
                 finished()
                 if (way == Way.USB) return@post afterLoss()
+                if (way == Way.DIRECT) {
+                    // Whatever is still open is put back first.
+                    run({ screen?.unplug() }) {}
+                    error = PlugException(PlugError.SCREEN_LOST, "")
+                    return@post changed()
+                }
                 error = PlugException(PlugError.BLUETOOTH_LOST, "$way ended")
             }
             changed()
@@ -399,6 +472,7 @@ object Engine : Link.Events {
     /** After these nothing of ours is plugged in any more. */
     private val GONE = setOf(PlugError.TAKEN_OVER, PlugError.LEFT_ALONE, PlugError.RESTORED_LATE)
 
+    private const val AWAY_MS = 60_000L
     private const val SERIAL_LIMIT = 60_000
     private const val LOG_LINES = 300
 

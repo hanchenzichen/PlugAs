@@ -17,7 +17,7 @@ data class PictureSize(val width: Int, val height: Int, val fps: Int) {
 
 /**
  * The camera as the computer sees it. Everything is laid down before plugging in: the computer picks
- * one of [SIZES], and the program in `cam/plugcam.c` answers its questions about them.
+ * one of [SIZES], and the program in `native/plugcam.c` answers its questions about them.
  */
 object Webcam {
     /** The first one is what programs get that don't ask for anything. */

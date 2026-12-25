@@ -23,6 +23,7 @@ import android.view.ViewAnimationUtils
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.window.OnBackInvokedDispatcher
 import android.widget.CheckBox
@@ -129,6 +130,7 @@ class MainActivity : Activity() {
         val body = when {
             drive -> Texts.LEAVE_DRIVE
             Engine.way == Way.BLUETOOTH -> Texts.LEAVE_AIR
+            Engine.way == Way.DIRECT -> Texts.LEAVE_SCREEN
             else -> Texts.LEAVE_BODY
         }
         ask(
@@ -142,6 +144,7 @@ class MainActivity : Activity() {
         super.onStart()
         Engine.observe(observer)
         Engine.lookAtBluetooth()
+        Engine.outOfSight(false)
         onEngineChanged()
     }
 
@@ -150,6 +153,7 @@ class MainActivity : Activity() {
         // A key or button must not stay pressed on the computer while the app is out of sight.
         screen?.onLeave()
         Engine.letGo()
+        Engine.outOfSight(true)
         super.onStop()
     }
 
@@ -256,6 +260,28 @@ class MainActivity : Activity() {
         unfolding = null
     }
 
+    /** Set while a picture has the whole screen, behind the bars and the camera cut-out too. */
+    private var filled = false
+
+    /** Gives the screen everything there is, or takes it back. The bars come out with a swipe from the edge. */
+    fun fill(on: Boolean) {
+        if (filled == on || Build.VERSION.SDK_INT < 30) return
+        filled = on
+        fill30(on)
+    }
+
+    @SinceApi(30)
+    private fun fill30(on: Boolean) {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (on) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        }
+        window.insetsController?.apply {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (on) hide(WindowInsets.Type.systemBars()) else show(WindowInsets.Type.systemBars())
+        }
+        frame.requestApplyInsets()
+    }
+
     /** Colours the whole window, bars included. */
     fun paint(color: Palette) {
         root.setBackgroundColor(color.background)
@@ -290,22 +316,43 @@ class MainActivity : Activity() {
         screen?.refresh()
         if (code == ASK_BLUETOOTH) if (mayUseBluetooth()) resumeWireless() else {
             waiting = null
-            // After a second "no" Android doesn't ask again, so the settings are the only way left.
-            ask(
-                Texts.BT_PERMISSION_TITLE, Texts.error(PlugError.BLUETOOTH_DENIED), null,
-                Choice(Texts.OPEN_SETTINGS) {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-                },
-                Choice(Texts.CANCEL),
-            )
+            askSettings(Texts.BT_PERMISSION_TITLE, PlugError.BLUETOOTH_DENIED)
         }
+        if (code == ASK_WIFI) if (checkSelfPermission(NEARBY_WIFI) == PackageManager.PERMISSION_GRANTED) openScreen()
+        else askSettings(Texts.WIFI_PERMISSION_TITLE, PlugError.WIFI_DENIED)
     }
+
+    /** After a second "no" Android doesn't ask again, so the settings are the only way left. */
+    private fun askSettings(title: String, why: PlugError) = ask(
+        title, Texts.error(why), null,
+        Choice(Texts.OPEN_SETTINGS) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        },
+        Choice(Texts.CANCEL),
+    )
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
         if (code != ASK_BLUETOOTH) return
         if (Engine.isBluetoothOn) resumeWireless() else waiting = null
+    }
+
+    // As a second screen
+
+    /** The one place that starts it. */
+    fun goScreen() {
+        if (Engine.isBusy || Engine.screen == null) return
+        if (checkSelfPermission(NEARBY_WIFI) == PackageManager.PERMISSION_GRANTED) return openScreen()
+        ask(
+            Texts.WIFI_PERMISSION_TITLE, Texts.WIFI_PERMISSION_BODY, null,
+            Choice(Texts.GO_ON) { requestPermissions(arrayOf(NEARBY_WIFI), ASK_WIFI) }, Choice(Texts.CANCEL),
+        )
+    }
+
+    private fun openScreen() {
+        askNotify()
+        Engine.plug(PlugRequest(setOf(DeviceKind.SCREEN)), Way.DIRECT)
     }
 
     // Over Bluetooth
@@ -526,6 +573,10 @@ class MainActivity : Activity() {
     /** Keeps the content clear of the bars, the camera cut-out and the on-screen keyboard. */
     @SinceApi(30)
     private fun keepClear(v: View, insets: WindowInsets): WindowInsets {
+        if (filled) {
+            v.setPadding(0, 0, 0, 0)
+            return WindowInsets.CONSUMED
+        }
         val b = insets.getInsets(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
         )
@@ -537,6 +588,8 @@ class MainActivity : Activity() {
         const val ACTION_UNPLUG = "app.plugas.UNPLUG"
         const val TRIAL_SECONDS = 30
         private const val ASK_BLUETOOTH = 2
+        private const val ASK_WIFI = 3
+        private const val NEARBY_WIFI = "android.permission.NEARBY_WIFI_DEVICES"
         private val BLUETOOTH_PERMISSIONS = arrayOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE")
         private const val UNFOLD_MS = 280L
 
@@ -624,7 +677,7 @@ class Store(private val prefs: SharedPreferences) {
 
     fun setFeedback(kind: DeviceKind, value: String, way: Way) = prefs.edit().putString(feedbackKey(kind, way), value).apply()
 
-    private fun feedbackKey(kind: DeviceKind, way: Way) = if (way == Way.USB) "feedback-$kind" else "feedback-bluetooth-$kind"
+    private fun feedbackKey(kind: DeviceKind, way: Way) = if (way == Way.BLUETOOTH) "feedback-bluetooth-$kind" else "feedback-$kind"
 
     private fun flag(key: String, usual: Boolean = false) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, usual)

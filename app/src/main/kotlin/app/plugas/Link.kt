@@ -15,7 +15,7 @@ import app.plugas.core.ScanReport
 import java.io.File
 
 /** How the phone reaches the other end. */
-enum class Way { USB, BLUETOOTH }
+enum class Way { USB, BLUETOOTH, DIRECT }
 
 /** What is known about the other end. */
 enum class LinkState { WAITING, NEGOTIATING, CONNECTED, SLEEPING, UNKNOWN }
@@ -90,6 +90,37 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
         client?.send(kind, data)
     }
 
+    // For the second screen, which needs root for its first and its last step only.
+
+    /** Gets what comes over the wire, on the thread that reads from the helper. */
+    @Volatile private var onScreen: ScreenEnd? = null
+
+    interface ScreenEnd {
+        fun heard(data: ByteArray)
+
+        /** The helper ended, and the wire with it. */
+        fun helperGone()
+    }
+
+    fun openScreen(network: String, end: ScreenEnd) {
+        val c = connected()
+        onScreen = end
+        c.openScreen(network)
+    }
+
+    fun joinScreen(network: String, address: String, port: Int) = connected().joinScreen(network, address, port)
+
+    fun leaveScreen() {
+        client?.leaveScreen()
+    }
+
+    /** The phone's Wi-Fi is as before. Without a helper it is already, or its own end saw to it. */
+    fun closeScreen() {
+        val open = onScreen != null
+        onScreen = null
+        if (open) client?.closeScreen()
+    }
+
     override fun measure(presses: Int): Delay = connected().measure(presses)
 
     /** Shows the root manager's question the first time. */
@@ -123,7 +154,9 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
         else -> LinkState.NEGOTIATING
     })
 
-    override fun onData(kind: DeviceKind, data: ByteArray) = events.onData(kind, data)
+    override fun onData(kind: DeviceKind, data: ByteArray) {
+        if (kind == DeviceKind.SCREEN) onScreen?.heard(data) else events.onData(kind, data)
+    }
 
     override fun onStalled(kind: DeviceKind) = events.onStalled()
 
@@ -135,6 +168,7 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
 
     override fun onClosed() {
         client = null
+        onScreen?.helperGone()
         events.onClosed(Way.USB)
     }
 }

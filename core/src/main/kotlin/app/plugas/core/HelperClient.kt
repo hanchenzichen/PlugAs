@@ -105,6 +105,24 @@ class HelperClient(private val process: Process, private val listener: Listener)
         call(Wire.CREATE_IMAGE, Wire.body { writeUTF(name); writeLong(size) }, 600)
     ).single()
 
+    /** The phone's Wi-Fi offers a screen from now on. [network] is the name of our own Wi-Fi Direct network. */
+    fun openScreen(network: String) {
+        call(Wire.SCREEN_OPEN, Wire.text(network), 60)
+    }
+
+    /** Lets one computer in. What it sends comes to [Listener.onData], and nothing at all once it is gone. */
+    fun joinScreen(network: String, address: String, port: Int) {
+        call(Wire.SCREEN_JOIN, Wire.body { writeUTF(network); writeUTF(address); writeInt(port) }, 60)
+    }
+
+    fun leaveScreen() {
+        call(Wire.SCREEN_LEAVE, ByteArray(0), 60)
+    }
+
+    fun closeScreen() {
+        call(Wire.SCREEN_CLOSE, ByteArray(0), 60)
+    }
+
     /** Fire and forget: key presses must not wait for an answer. */
     fun send(kind: DeviceKind, data: ByteArray) {
         if (closed) return

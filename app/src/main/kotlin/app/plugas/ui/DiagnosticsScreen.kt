@@ -105,7 +105,8 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
             for ((k, v) in r.probeErrors) appendLine("  $k: $v")
             if (r.lastFailure.isNotEmpty()) appendLine("phone restarted while plugged as ${r.lastFailure}")
         }
-        for (way in Way.values()) appendLine("feedback $way " + DeviceKind.builtIn.joinToString(" ") { "$it=${host.store.feedback(it, way).ifEmpty { "?" }}" })
+        appendLine("second screen: " + (Engine.screen?.let { "up to ${it.player.best}" } ?: "not possible"))
+        for (way in Way.values()) appendLine("feedback $way " + DeviceKind.builtIn.filter { (it == DeviceKind.SCREEN) == (way == Way.DIRECT) }.joinToString(" ") { "$it=${host.store.feedback(it, way).ifEmpty { "?" }}" })
         appendLine("--- log")
         append(Redact.report(Engine.log))
     }

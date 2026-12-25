@@ -115,6 +115,20 @@ enum class PlugError {
     BLUETOOTH_CLOSED,
     BLUETOOTH_BUSY,
     BLUETOOTH_LOST,
+
+    /** For the second screen: the phone's Wi-Fi is off, isn't allowed, serves another Wi-Fi Direct network, or refuses. */
+    WIFI_OFF,
+    WIFI_DENIED,
+    WIFI_BUSY,
+    WIFI_FAILED,
+
+    /** Android's Wi-Fi would not say that this phone is a screen. */
+    SCREEN_REFUSED,
+    SCREEN_LOST,
+
+    /** This phone can't show the picture that the computer sends. */
+    SCREEN_NO_PICTURE,
+    SCREEN_AWAY,
     INTERNAL,
 }
 
@@ -135,6 +149,10 @@ object Wire {
     const val KEEP = 9
     const val CHECK = 10
     const val MEASURE = 11
+    const val SCREEN_OPEN = 12
+    const val SCREEN_JOIN = 13
+    const val SCREEN_LEAVE = 14
+    const val SCREEN_CLOSE = 15
 
     // Replies
     const val OK = 100
@@ -142,7 +160,8 @@ object Wire {
 
     // Events
     const val EVENT_STATE = 120
-    /** Serial text, or for the camera the [PictureSize] that the computer wants; empty for none. */
+    /** Serial text, or for the camera the [PictureSize] that the computer wants; empty for none.
+     * For the second screen whatever came over the wire, and nothing at all at its end. */
     const val EVENT_DATA = 121
     const val EVENT_STALLED = 122
     const val EVENT_LOG = 123

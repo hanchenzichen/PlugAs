@@ -1,9 +1,19 @@
 Only for the test machine: teaches Linux's virtual USB controller (usbip-vudc) to carry the kind of
-transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: GPL-2.0-or-later, like the file it changes.
+transfer that webcams and sound cards use, which it refuses otherwise, and not to touch a transfer that went away meanwhile. SPDX-License-Identifier: GPL-2.0-or-later, like the file it changes.
 
 --- a/drivers/usb/usbip/vudc.h
 +++ b/drivers/usb/usbip/vudc.h
-@@ -107,6 +107,9 @@
+@@ -34,6 +34,9 @@
+ 	unsigned wedged:1;
+ 	unsigned already_seen:1;
+ 	unsigned setup_stage:1;
++
++	/* When the next transfer of a camera or sound card is due */
++	u64 iso_next;
+ };
+ 
+ struct vrequest {
+@@ -106,6 +109,9 @@
  
  	unsigned pullup:1;
  	unsigned connected:1;
@@ -15,7 +25,7 @@ transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: 
  
 --- a/drivers/usb/usbip/vudc_dev.c
 +++ b/drivers/usb/usbip/vudc_dev.c
-@@ -94,8 +94,12 @@
+@@ -94,9 +94,15 @@
  
  	udc->address = 0;
  
@@ -26,9 +36,12 @@ transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: 
  		nuke(udc, &udc->ep[i]);
 +	udc->stopping = 0;
  
++	/* The timer may have gone on in between, with one of these in hand. */
++	udc->round++;
  	list_for_each_entry_safe(urb_p, tmp, &udc->urb_queue, urb_entry) {
  		list_del(&urb_p->urb_entry);
-@@ -321,6 +325,10 @@
+ 		free_urbp_and_urb(urb_p);
+@@ -321,6 +327,10 @@
  	udc = ep_to_vudc(ep);
  
  	spin_lock_irqsave(&udc->lock, flags);
@@ -41,13 +54,28 @@ transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: 
  
 --- a/drivers/usb/usbip/vudc_transfer.c
 +++ b/drivers/usb/usbip/vudc_transfer.c
-@@ -299,6 +299,45 @@
+@@ -185,6 +185,7 @@
+ {
+ 	struct vrequest	*req;
+ 	int sent = 0;
++	unsigned round = udc->round;
+ top:
+ 	/* if there's no request queued, the device is NAKing; return */
+ 	list_for_each_entry(req, &ep->req_queue, req_entry) {
+@@ -283,6 +284,9 @@
+ 			spin_unlock(&udc->lock);
+ 			usb_gadget_giveback_request(&ep->ep, &req->req);
+ 			spin_lock(&udc->lock);
++			/* The gadget left meanwhile, and took this urb with it. */
++			if (udc->round != round)
++				return sent;
+ 
+ 			/* requests might have been unlinked... */
+ 			rescan = 1;
+@@ -299,6 +303,48 @@
  	return sent;
  }
  
-+/* When the next transfer of this kind is due. The camera is the only device here that has any. */
-+static unsigned long iso_next;
-+
 +/*
 + * One request is one packet. A packet for which the gadget has nothing goes out empty, as on a real bus.
 + * False if the computer let go meanwhile: then the urb is gone.
@@ -63,13 +91,19 @@ transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: 
 +
 +		d->status = 0;
 +		d->actual_length = 0;
-+		if (!req)
++		if (!req) {
++			/* What the computer sends while nobody takes it is lost. */
++			if (!usb_pipein(urb->pipe))
++				d->actual_length = d->length;
 +			continue;
++		}
 +		if (req->req.length > d->length)
 +			d->status = -EOVERFLOW;
 +		d->actual_length = min(req->req.length, d->length);
 +		if (usb_pipein(urb->pipe))
 +			memcpy(urb->transfer_buffer + d->offset, req->req.buf, d->actual_length);
++		else
++			memcpy(req->req.buf, urb->transfer_buffer + d->offset, d->actual_length);
 +		urb->actual_length += d->actual_length;
 +		req->req.actual = d->actual_length;
 +		req->req.status = 0;
@@ -86,19 +120,59 @@ transfer that webcams use, which it refuses otherwise. SPDX-License-Identifier: 
 +
  static void v_timer(struct timer_list *t)
  {
- 	struct vudc *udc = timer_container_of(udc, t, tr_timer.timer);
-@@ -394,8 +433,12 @@
+ 	struct vudc *udc = from_timer(udc, t, tr_timer.timer);
+@@ -309,6 +355,8 @@
+ 	struct vep *ep;
+ 	int ret = 0;
+ 	int total, limit;
++	unsigned round;
++	u64 now;
+ 
+ 	spin_lock_irqsave(&udc->lock, flags);
+ 
+@@ -338,6 +386,7 @@
+ 	list_for_each_entry_safe(urb_p, tmp, &udc->urb_queue, urb_entry) {
+ 		struct urb *urb = urb_p->urb;
+ 
++		round = udc->round;
+ 		ep = urb_p->ep;
+ 		if (urb->unlinked)
+ 			goto return_urb;
+@@ -379,6 +428,9 @@
+ 					(struct usb_ctrlrequest *)
+ 					urb->setup_packet);
+ 				spin_lock(&udc->lock);
++				/* The gadget left meanwhile, and took this urb with it. */
++				if (udc->round != round)
++					goto restart;
+ 			}
+ 			if (ret >= 0) {
+ 				/* no delays (max 64kb data stage) */
+@@ -394,8 +446,16 @@
  		limit = total;
  		switch (ep->type) {
  		case USB_ENDPOINT_XFER_ISOC:
 -			/* TODO: support */
 -			urb->status = -EXDEV;
-+			/* As many packets as fit into the time since the last one: eight to a millisecond. */
-+			if (time_before(jiffies, iso_next))
++			/* At the speed of a real bus on average, because the sound card's clock hangs on it. */
++			now = ktime_get_ns();
++			if (now < ep->iso_next)
 +				continue;
-+			iso_next = jiffies + max(1UL, msecs_to_jiffies(urb->number_of_packets / 8));
++			if (now - ep->iso_next > 100 * NSEC_PER_MSEC)
++				ep->iso_next = now;
++			ep->iso_next += (u64)urb->number_of_packets * max(urb->interval, 1) *
++				(udc->gadget.speed >= USB_SPEED_HIGH ? 125 : 1000) * NSEC_PER_USEC;
 +			if (!transfer_iso(udc, urb, ep))
 +				goto restart;
  			break;
  
  		case USB_ENDPOINT_XFER_INT:
+@@ -408,6 +468,8 @@
+ 		default:
+ treat_control_like_bulk:
+ 			total -= transfer(udc, urb, ep, limit);
++			if (udc->round != round)
++				goto restart;
+ 		}
+ 		if (urb->status == -EINPROGRESS)
+ 			continue;

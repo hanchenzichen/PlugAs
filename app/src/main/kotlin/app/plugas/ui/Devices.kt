@@ -3,6 +3,7 @@ package app.plugas.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -17,6 +18,7 @@ import app.plugas.core.Category
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugRequest
+import app.plugas.core.Reason
 import app.plugas.core.ScanReport
 import app.plugas.core.Stage
 import app.plugas.core.Support
@@ -27,7 +29,14 @@ import app.plugas.core.WirelessHid
 class Devices(private val host: MainActivity) {
     private val kit = host.kit
 
-    fun verdict(kind: DeviceKind, report: ScanReport): Verdict = Compatibility.verdict(kind, report)
+    fun verdict(kind: DeviceKind, report: ScanReport): Verdict = if (kind == DeviceKind.SCREEN) screen() else Compatibility.verdict(kind, report)
+
+    /** Has nothing to do with the kernel. */
+    private fun screen() = when {
+        Engine.screen != null -> Verdict(Support.YES)
+        Build.VERSION.SDK_INT < 33 -> Verdict(Support.NO, Reason.OLD_ANDROID)
+        else -> Verdict(Support.NO, Reason.NO_DIRECT)
+    }
 
     /** Can be used with a cable right now, in this app or in Android's own. */
     fun wired(kind: DeviceKind, report: ScanReport) = kind.stage != Stage.PLANNED && verdict(kind, report).support != Support.NO
@@ -98,6 +107,7 @@ class Devices(private val host: MainActivity) {
             v.support == Support.NO -> host.message(Texts.cant(kind), Texts.cantBody(v.reason))
             kind.stage == Stage.PLANNED -> host.message(Texts.planned(kind), Texts.PLANNED_BODY)
             kind.stage == Stage.SYSTEM -> explainSystem(kind)
+            kind == DeviceKind.SCREEN -> host.goScreen()
             HomeScreen.needsImage(setOf(kind)) -> host.open(ImageScreen(host, setOf(kind)))
             else -> plug(kind, report)
         }
@@ -112,7 +122,7 @@ class Devices(private val host: MainActivity) {
     private fun choose(kind: DeviceKind, report: ScanReport) {
         if (!wired(kind, report)) return air(kind)
         val ways = listOf(Choice(Texts.WAY_USB) { plug(kind, report) }, Choice(Texts.WAY_BLUETOOTH) { air(kind) })
-        host.ask(Texts.wayTitle(kind), Texts.WAY_BODY, null, *(if (host.store.way == Way.USB) ways else ways.reversed()).toTypedArray())
+        host.ask(Texts.wayTitle(kind), Texts.WAY_BODY, null, *(if (host.store.way == Way.BLUETOOTH) ways.reversed() else ways).toTypedArray())
     }
 
     /** Over Bluetooth, with or without root. */
@@ -250,7 +260,7 @@ class ComboScreen(host: MainActivity) : Screen(host) {
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
         add(header(Texts.COMBO) { host.goBack() }, 0)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(2, 0), 4)
-        for (k in DeviceKind.builtIn.filter { devices.wired(it, report) }) {
+        for (k in DeviceKind.builtIn.filter { it != DeviceKind.SCREEN && devices.wired(it, report) }) {
             val on = k in chosen
             val mark = if (on) icon(R.drawable.ic_check_circle, color.onSoft, 28) else icon(R.drawable.ic_add, color.faint, 28)
             add(devices.row(k, report, mark) {

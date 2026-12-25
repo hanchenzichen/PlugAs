@@ -6,7 +6,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
 - `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app keeps the chosen one in `Store.layout`.
 - `core/scan/`: reads QR and bar codes from a grey picture. `ui/ScannerPanel.kt` feeds it from the camera.
-- The webcam: `cam/plugcam.c` (a small program without a C library, built by `tools/build-cam.sh`, packed as `libplugcam.so`) answers the computer and hands pictures to the kernel. `core/Webcam.kt` lays out the gadget and turns pictures, `RootHelper.Camera` runs the program, `Feed.kt` makes JPEGs or the "camera off" card, `ui/Lens.kt` is the phone's camera for both panels.
+- The webcam: `native/plugcam.c` (a small program without a C library, built by `tools/build-native.sh`, packed as `libplugcam.so`) answers the computer and hands pictures to the kernel. `core/Webcam.kt` lays out the gadget and turns pictures, `RootHelper.Camera` runs the program, `Feed.kt` makes JPEGs or the "camera off" card, `ui/Lens.kt` is the phone's camera for both panels.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown, Chinese and English side by side.
 - `Link.kt`: the interface between the screens and a connection. `UsbLink` (root helper) and `BluetoothLink` (Android's `BluetoothHidDevice`) implement it; `Engine.way` says which one is in use. Panels send the bytes of a USB device whatever the way.
 - `core/Wireless.kt`: the one descriptor for Bluetooth, the translation of USB reports, and the `Outbox` that joins waiting movements.
@@ -14,6 +14,8 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `ui/Panels.kt`: the controls of each device. A panel lets go of everything in `release` and rearranges itself in `onResize`.
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
+
+- The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root; `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `ui/ScreenPanel.kt` the screen.
 
 ## How it works
 The app starts `core/HelperMain` as root with `su -c ... app_process` from its own APK and talks to it over stdin and stdout.
@@ -36,6 +38,8 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 12. Every way in which something can go wrong has a line in `docs/PROTECTION.md`: what protects the user, and how that was tried. A new device or connection adds its lines there and, where a virtual machine can break it, a check in `lab/ProtectionLab.kt`.
 13. Few words on the screens. What an icon, a place or a colour already says is not written; long explanations open with a tap. The untested notice, why root is needed, the trial, ejecting a drive, and reasons with the next step always stay.
 
+14. Nothing that runs as root reads what comes over the air. The second screen listens only on Wi-Fi Direct, only to the computer that the user allowed for this one connection, and only while its page is open. No key, address or name of a computer goes into the log. The app never gets the internet permission.
+
 ## Proven, documented only, needs a phone
 - Proven in the lab (kernels 5.15, 6.8 and 7.0): detection, switching and going back, the 30-second trial, the self-check, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
 - Proven in the lab too: touch screen, scanner as a keyboard, delay measurement, 24 of the 31 keyboard layouts (typed on a Linux console; needs `apt install kbd console-data`). `DeviceKind.pluggable` lists what the helper can plug in, `Stage.BUILT_IN` what the app offers.
@@ -43,12 +47,14 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Proven in the lab too: what a Linux computer makes of the Bluetooth reports (through uhid). A touch screen in the same descriptor makes Linux drop the mouse and the gamepad, so it stays on USB.
 - Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
 - Proven in the lab too (`LAB_PART=camera`, joined over usbip with `lab/vudc-video.patch`): pictures reach a Linux computer unchanged.
+- Proven with `lab/screen.sh`: the second screen from the root helper on, against a played computer in a network namespace. Not Windows.
+- Tried only against a stand-in: `ScreenLink.kt`, `ScreenPlayer.kt`, `ui/ScreenPanel.kt`. Never run at all: `WfdGate.kt`, which needs Android's own Wi-Fi.
 - Tried only against a stand-in: `ui/Lens.kt`, the phone's camera itself.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, the settings pages for tethering and Android's own webcam.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

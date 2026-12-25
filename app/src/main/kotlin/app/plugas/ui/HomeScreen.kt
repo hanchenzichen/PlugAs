@@ -108,8 +108,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             Engine.root == Root.ASKING -> Texts.ROOT_ASKING
             Engine.phase == Phase.SCANNING -> Texts.SCANNING
             Engine.phase == Phase.CHECKING -> Texts.CHECKING
-            Engine.phase == Phase.PLUGGING -> if (Engine.way == Way.USB) Texts.PLUGGING else Texts.CONNECTING_BLUETOOTH
-            Engine.phase == Phase.UNPLUGGING -> if (Engine.way == Way.USB) Texts.UNPLUGGING else Texts.CLOSING_BLUETOOTH
+            Engine.phase == Phase.PLUGGING -> Texts.opening(Engine.way)
+            Engine.phase == Phase.UNPLUGGING -> Texts.closing(Engine.way)
             else -> null
         }
         val words = if (waiting != null) text(waiting, 19f, WHITE, bold = true)
@@ -267,6 +267,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         val pair = PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))
         val offer = last ?: pair.takeIf { r -> report != null && r.kinds.all { devices.wired(it, report) } } ?: return@with
         val wireless = last != null && air
+        val screen = DeviceKind.SCREEN in offer.kinds
         add(to, heading(if (last != null) Texts.LAST else Texts.POPULAR), 20)
         val signs = offer.kinds.sorted().take(3).map { icon(iconOf(it), color.text, 26) }
         val file = offer.image?.let { File(it.path).name } ?: if (wireless) Texts.OVER_BLUETOOTH else null
@@ -276,8 +277,13 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                 text(Texts.names(offer.kinds), 16f, bold = true),
                 *(if (file != null) arrayOf<View>(text(file, 12f, color.faint)) else emptyArray()),
             ).at(weighted()),
-            button(if (wireless) Texts.CONNECT else Texts.PLUG, Kit.Look.MAIN) {
-                if (!Engine.isBusy) if (wireless) host.goWireless(offer, host.store.host) else host.plug(offer)
+            button(if (screen) Texts.OPEN else if (wireless) Texts.CONNECT else Texts.PLUG, Kit.Look.MAIN) {
+                when {
+                    Engine.isBusy -> Unit
+                    screen -> host.goScreen()
+                    wireless -> host.goWireless(offer, host.store.host)
+                    else -> host.plug(offer)
+                }
             },
             gap = 12,
         ).pad(18, 12).apply { background = shape(color.card) }, 8)

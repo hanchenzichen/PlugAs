@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs PlugAs' root helper against a real Linux kernel in a virtual machine that is phone and
 # computer at once. Nothing on this computer is changed.
-# Needs: apt install qemu-system-x86 dosfstools python3 v4l-utils ffmpeg, what tools/build-cam.sh needs, a JDK, an empty folder /config, and tools/run-tests.sh run once.
+# Needs: apt install qemu-system-x86 dosfstools python3 v4l-utils ffmpeg, what tools/build-native.sh needs, a JDK, an empty folder /config, and tools/run-tests.sh run once.
 # Usage: lab/run.sh <bzImage from lab/build-kernel.sh>...   Several kernels run two at a time (LAB_JOBS=2).
 #        LAB_PART=wireless lab/run.sh ...                   Only what goes over Bluetooth.
 #        LAB_PART=camera lab/run.sh ...                     Only the camera, which "all" leaves out. cameraone and cameratwo are its halves.
@@ -10,7 +10,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab
 java -cp "$cache/kotlinc/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -nowarn -jvm-target 1.8 \
   -cp "$cache/kotlin-stdlib-1.9.25.jar" -d "$out" "$root/core/src/main/kotlin" "$root/lab"
-"$root/tools/build-cam.sh" "$out" > /dev/null; mkdir -p "$out/frames"
+"$root/tools/build-native.sh" "$out" > /dev/null; mkdir -p "$out/frames"
 [ -s "$out/frames/b020.jpg" ] || {
   ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=1280x720:r=30 -frames:v 40 -q:v 4 "$out/frames/a%03d.jpg"
   ffmpeg -loglevel error -y -f lavfi -i testsrc2=s=1920x1080:r=30 -frames:v 20 -q:v 3 "$out/frames/b%03d.jpg"

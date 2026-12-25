@@ -42,6 +42,9 @@ enum class DeviceKind(
     CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
     WEBCAM(Category.MEDIA, Stage.BUILT_IN, listOf("uvc"), 2, 0, 2),
+
+    /** Not over USB: the computer reaches it by Wi-Fi Direct. */
+    SCREEN(Category.MEDIA, Stage.BUILT_IN, emptyList(), 0, 0, 0),
     SOUND_CARD(Category.MEDIA, Stage.PLANNED, listOf("uac2", "uac1"), 2, 1, 3),
 
     MIDI(Category.MUSIC, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
@@ -82,6 +85,8 @@ enum class Reason {
     PROBE_CRASHED,
     GADGET_REFUSED,
     PROBE_FAILED,
+    NO_DIRECT,
+    OLD_ANDROID,
 }
 
 data class Verdict(val support: Support, val reason: Reason = Reason.NONE, val function: String? = null)

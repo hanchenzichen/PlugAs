@@ -44,15 +44,19 @@ class PlugService : Service() {
         val unplug = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_UNPLUG), PendingIntent.FLAG_IMMUTABLE,
         )
-        val wireless = Engine.way == Way.BLUETOOTH
-        val sign = if (wireless) R.drawable.ic_bluetooth else R.drawable.ic_usb
+        val way = Engine.way
+        val sign = when (way) {
+            Way.USB -> R.drawable.ic_usb
+            Way.BLUETOOTH -> R.drawable.ic_bluetooth
+            Way.DIRECT -> R.drawable.ic_tv
+        }
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(sign)
-            .setContentTitle(if (wireless) Texts.NOTIFICATION_BLUETOOTH_TITLE else Texts.NOTIFICATION_TITLE)
-            .setContentText(if (wireless) Texts.NOTIFICATION_BLUETOOTH_TEXT else Texts.NOTIFICATION_TEXT)
+            .setContentTitle(Texts.notificationTitle(way))
+            .setContentText(if (way == Way.USB) Texts.NOTIFICATION_TEXT else Texts.NOTIFICATION_WIRELESS_TEXT)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, sign), if (wireless) Texts.DISCONNECT else Texts.UNPLUG, unplug).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, sign), if (way == Way.USB) Texts.UNPLUG else Texts.DISCONNECT, unplug).build())
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
