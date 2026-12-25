@@ -217,33 +217,10 @@ class RootHelper(
         return CheckReport(kind, lines)
     }
 
-    /** Typing has to wait while this runs, so it ends after a few seconds whatever happens. */
     private fun measure(presses: Int): Delay {
         val keyboard = synchronized(channels) { channels[DeviceKind.KEYBOARD] }
         if (keyboard == null || !hostReady) throw PlugException(PlugError.BAD_REQUEST, "no computer on the keyboard")
-        val press = KeyboardReport.press(0, Key.CAPS_LOCK)
-        val out = ArrayList<Int>()
-        val end = System.nanoTime() + MEASURE_SECONDS * 1_000_000_000L
-        val lights = keyboard.lights()
-        var pressed = 0
-        while (pressed < presses && System.nanoTime() - end < 0) {
-            lights.clear()
-            val start = System.nanoTime()
-            keyboard.send(press)
-            val answer = lights.poll(1, TimeUnit.SECONDS)
-            keyboard.send(KeyboardReport.RELEASE)
-            pressed++
-            // No light: a phone or a game console, for example. Trying on would tell nothing.
-            if (answer == null) break
-            out.add(((answer - start) / 1000).toInt())
-            // Uneven pauses, so that the presses don't fall into step with the computer's polling.
-            Thread.sleep(15L + pressed * 7 % 20)
-        }
-        if (pressed % 2 == 1) {
-            keyboard.send(press)
-            keyboard.send(KeyboardReport.RELEASE)
-        }
-        return Delay(out)
+        return DelayTest.run(presses, keyboard.lights()) { keyboard.send(it) }
     }
 
     private fun waitUntil(seconds: Int, done: () -> Boolean): Boolean {
@@ -452,7 +429,6 @@ class RootHelper(
         const val READY = "configured"
         private const val USB_STATE = "sys.usb.state"
         private const val CHECK_SECONDS = 12
-        private const val MEASURE_SECONDS = 10
 
         /** The bit of the Caps Lock light in what a computer sends to a keyboard. */
         private const val CAPS_LIGHT = 2

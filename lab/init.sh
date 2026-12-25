@@ -6,6 +6,6 @@ mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>
 mount -t tmpfs tmp /tmp; mount -t tmpfs run /run
 # Android has ConfigFS at /config.
 mount -t configfs cfg /config
-java -Xshare:auto -XX:TieredStopAtLevel=1 -cp "$(sed 's/.*labcp=\([^ ]*\).*/\1/' /proc/cmdline)" app.plugas.lab.LabTest 2>&1
+java -Dlab.part="$(sed "s/.*labpart=\([a-z]*\).*/\1/" /proc/cmdline)" -Xshare:auto -XX:TieredStopAtLevel=1 -cp "$(sed 's/.*labcp=\([^ ]*\).*/\1/' /proc/cmdline)" app.plugas.lab.LabTest 2>&1
 echo o > /proc/sysrq-trigger
 sleep 5

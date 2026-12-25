@@ -6,19 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import android.os.SystemClock
 import app.plugas.core.CheckReport
 import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
-import app.plugas.core.HelperClient
-import app.plugas.core.HelperMain
 import app.plugas.core.ImageFile
 import app.plugas.core.PlugError
 import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
-import java.io.File
+import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 
@@ -35,13 +32,14 @@ enum class Phase { IDLE, SCANNING, CHECKING, PLUGGING, PLUGGED, UNPLUGGING }
 
 /**
  * The app's single source of truth. The screens only read it and call it from the main thread; all
- * waiting for the root helper happens on one background thread, so steps can't overtake each other.
+ * waiting for the other end happens on one background thread, so steps can't overtake each other.
  */
-object Engine : HelperClient.Listener {
+object Engine : Link.Events {
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "engine") }
-    private var client: HelperClient? = null
+    private lateinit var usb: UsbLink
+    private lateinit var bluetooth: BluetoothLink
     private val observers = LinkedHashSet<() -> Unit>()
 
     var root = Root.UNKNOWN
@@ -54,7 +52,16 @@ object Engine : HelperClient.Listener {
         private set
     var current: PlugRequest? = null
         private set
-    var usbState = ""
+
+    /** How [current] reaches the other end. */
+    var way = Way.USB
+        private set
+    var linkState = LinkState.WAITING
+        private set
+    private val link: Link get() = if (way == Way.USB) usb else bluetooth
+
+    /** Whether this phone can be a Bluetooth keyboard. */
+    var radio = Radio.UNKNOWN
         private set
     var error: PlugException? = null
         private set
@@ -63,6 +70,9 @@ object Engine : HelperClient.Listener {
 
     /** Set after unplugging, so that the app can ask whether it worked. */
     var justUsed: Set<DeviceKind> = emptySet()
+
+    /** Whether anything answered at the other end since plugging in. */
+    private var reached = false
     var stalled = false
         private set
 
@@ -80,6 +90,14 @@ object Engine : HelperClient.Listener {
 
     fun init(context: Application) {
         app = context
+        bluetooth = BluetoothLink(context, this)
+        usb = UsbLink(context, this) { state, detail ->
+            main.post {
+                root = state
+                rootDetail = detail
+                changed()
+            }
+        }
     }
 
     fun observe(observer: () -> Unit) {
@@ -102,32 +120,38 @@ object Engine : HelperClient.Listener {
     fun scan() {
         if (isBusy || phase == Phase.PLUGGED) return
         phase = Phase.SCANNING
-        run({ connected().scan() }) { result ->
+        run({ usb.scan() }) { result ->
             report = result ?: report
             phase = Phase.IDLE
         }
     }
 
-    fun loadImages() = run({ connected().images() }) { images = it ?: emptyList() }
+    fun loadImages() = run({ usb.images() }) { images = it ?: emptyList() }
 
     fun createImage(name: String, size: Long, done: (ImageFile?) -> Unit) =
-        run({ connected().createImage(name, size) }) { image ->
+        run({ usb.createImage(name, size) }) { image ->
             if (image != null) images = images.orEmpty() + image
             done(image)
         }
 
-    fun plug(request: PlugRequest) {
+    /** With [host], the address of a Bluetooth device, that one is called right away. */
+    fun plug(request: PlugRequest, by: Way = Way.USB, host: String = "") {
         if (isBusy || phase == Phase.PLUGGED) return
         phase = Phase.PLUGGING
+        way = by
+        linkState = LinkState.WAITING
+        reached = false
         serialText.setLength(0)
         serialDecoder = Utf8Stream()
         stalled = false
-        run({ connected().plug(request) }) { ok ->
+        run({ link.plug(request) }) { ok ->
+            if (by == Way.BLUETOOTH && ok != null) radio = Radio.OPEN
             if (ok != null) {
                 current = request
                 phase = Phase.PLUGGED
                 trialEnd = if (request.trialSeconds > 0) SystemClock.elapsedRealtime() + request.trialSeconds * 1000L else 0
                 startService()
+                if (host.isNotEmpty()) connect(host)
             } else {
                 phase = Phase.IDLE
             }
@@ -137,23 +161,47 @@ object Engine : HelperClient.Listener {
     fun unplug() {
         if (phase != Phase.PLUGGED) return
         phase = Phase.UNPLUGGING
-        run({ client?.unplug() }) { ok ->
-            // Without a helper there is nothing left to unplug: it gave USB back when it ended.
-            if (ok != null || client == null) finished() else phase = Phase.PLUGGED
+        run({ link.unplug() }) { ok ->
+            // The link may have ended by itself in the meantime.
+            if (phase == Phase.UNPLUGGING) if (ok != null) finished() else phase = Phase.PLUGGED
         }
+    }
+
+    /** Asks again whether Bluetooth can be used, because it may have been switched on or off. */
+    fun lookAtBluetooth() {
+        if (phase == Phase.PLUGGED && way == Way.BLUETOOTH) return
+        bluetooth.check { answer ->
+            if (answer == radio) return@check
+            radio = answer
+            changed()
+        }
+    }
+
+    val isBluetoothOn: Boolean get() = bluetooth.isOn
+    val phoneName: String get() = bluetooth.phoneName
+
+    /** The name of the Bluetooth device at the other end. */
+    val hostName: String get() = bluetooth.hostName
+    val hostAddress: String get() = bluetooth.hostAddress
+
+    fun hosts(): List<Host> = bluetooth.hosts()
+
+    /** Calls a Bluetooth device while this phone is a keyboard or the like. */
+    fun connect(host: String) {
+        if (phase == Phase.PLUGGED && way == Way.BLUETOOTH) run({ bluetooth.connect(host) }) {}
     }
 
     /** The user says that the device works, so it stays. */
     fun keep() {
         if (trialEnd == 0L) return
-        run({ client?.keep() }) { ok -> if (ok != null) trialEnd = 0 }
+        run({ usb.keep() }) { ok -> if (ok != null) trialEnd = 0 }
     }
 
     /** Tries plugging in and going back once, by itself. The result is in [checked]. */
     fun check(kind: DeviceKind) {
         if (isBusy || phase == Phase.PLUGGED) return
         phase = Phase.CHECKING
-        run({ connected().check(kind) }) { result ->
+        run({ usb.check(kind) }) { result ->
             checked = result
             phase = Phase.IDLE
         }
@@ -162,35 +210,36 @@ object Engine : HelperClient.Listener {
     /** Presses Caps Lock a few dozen times and tells how long the computer took to answer. */
     fun measure(done: (Delay?) -> Unit) {
         if (phase != Phase.PLUGGED) return
-        run({ client?.measure(PRESSES) }, done)
+        run({ link.measure(PRESSES) }, done)
     }
 
     /** The emergency button: clears everything of ours away and reconnects the phone's own USB. */
     fun recover(done: (Boolean) -> Unit) {
-        run({ connected().recover() }) { ok ->
-            if (ok != null && phase == Phase.PLUGGED) finished()
+        run({ usb.recover() }) { ok ->
+            if (ok != null && phase == Phase.PLUGGED && way == Way.USB) finished()
             done(ok != null)
         }
     }
 
     /** The user has read what went wrong, so skipped tests may run again. */
     fun forgetCrashes() {
-        run({ connected().forgetCrashes() }) { scan() }
+        run({ usb.forgetCrashes() }) { scan() }
     }
 
     /** True while the computer may be writing to a file on this phone. */
     val isWritableDisk: Boolean get() = current?.image?.writable == true
 
     fun send(kind: DeviceKind, data: ByteArray) {
-        if (phase == Phase.PLUGGED) client?.send(kind, data)
+        if (phase == Phase.PLUGGED) link.send(kind, data)
     }
 
     private fun finished() {
-        justUsed = current?.kinds.orEmpty()
+        // Bluetooth that never found anyone has nothing to be asked about.
+        justUsed = if (way == Way.USB || reached) current?.kinds.orEmpty() else emptySet()
         trialEnd = 0
         current = null
         phase = Phase.IDLE
-        usbState = ""
+        linkState = LinkState.WAITING
         PlugService.stop()
     }
 
@@ -211,44 +260,12 @@ object Engine : HelperClient.Listener {
             main.post {
                 if (failure != null) {
                     // A refused root request has a message of its own on the start screen.
-                    if (root != Root.REFUSED) error = failure
+                    if (root != Root.REFUSED || failure.cause !is IOException) error = failure
                     onLog("${failure.code} ${failure.detail}")
                 }
                 then(result)
                 changed()
             }
-        }
-    }
-
-    /** Called on the worker thread. Shows the root manager's question the first time. */
-    private fun connected(): HelperClient {
-        client?.let { return it }
-        main.post {
-            root = Root.ASKING
-            changed()
-        }
-        try {
-            val state = File(app.filesDir, "root").apply { mkdirs() }
-            // Work profiles and second users have shared storage of their own.
-            val user = Process.myUid() / 100000
-            val command = HelperMain.command(app.applicationInfo.sourceDir, state.path, "/data/media/$user")
-            val process = ProcessBuilder("su", "-c", command).start()
-            val fresh = HelperClient(process, this)
-            fresh.connect(60)
-            client = fresh
-            main.post {
-                root = Root.GRANTED
-                rootDetail = ""
-                changed()
-            }
-            return fresh
-        } catch (e: Exception) {
-            main.post {
-                root = Root.REFUSED
-                rootDetail = e.message.orEmpty()
-                changed()
-            }
-            throw e
         }
     }
 
@@ -265,12 +282,17 @@ object Engine : HelperClient.Listener {
         for (o in observers.toList()) o()
     }
 
-    // From the helper, on its own threads.
+    // From the links, on their own threads.
 
-    override fun onState(state: String) {
+    override fun onState(way: Way, state: LinkState) {
         main.post {
-            usbState = state
-            if (state == "configured") stalled = false
+            // The cable goes on reporting while Bluetooth is in use.
+            if (way != this.way) return@post
+            linkState = state
+            if (state == LinkState.CONNECTED) {
+                stalled = false
+                reached = true
+            }
             changed()
         }
     }
@@ -283,7 +305,7 @@ object Engine : HelperClient.Listener {
         }
     }
 
-    override fun onStalled(kind: DeviceKind) {
+    override fun onStalled() {
         main.post {
             stalled = true
             changed()
@@ -313,13 +335,14 @@ object Engine : HelperClient.Listener {
         }
     }
 
-    override fun onClosed() {
-        client = null
+    override fun onClosed(way: Way) {
         main.post {
-            if (root == Root.GRANTED) root = Root.UNKNOWN
-            if (phase == Phase.PLUGGED) {
+            if (way == Way.USB && root == Root.GRANTED) root = Root.UNKNOWN
+            if (way == this.way && phase == Phase.UNPLUGGING) {
                 finished()
-                error = PlugException(PlugError.INTERNAL, "helper ended")
+            } else if (way == this.way && phase == Phase.PLUGGED) {
+                finished()
+                error = PlugException(if (way == Way.USB) PlugError.INTERNAL else PlugError.BLUETOOTH_LOST, "$way ended")
             }
             changed()
         }

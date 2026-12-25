@@ -11,6 +11,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.R
+import app.plugas.Radio
+import app.plugas.Way
 import app.plugas.core.Category
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
@@ -19,6 +21,7 @@ import app.plugas.core.ScanReport
 import app.plugas.core.Stage
 import app.plugas.core.Support
 import app.plugas.core.Verdict
+import app.plugas.core.WirelessHid
 
 /** What the lists say about a device, and what happens when it is tapped. */
 class Devices(private val host: MainActivity) {
@@ -26,8 +29,13 @@ class Devices(private val host: MainActivity) {
 
     fun verdict(kind: DeviceKind, report: ScanReport): Verdict = Compatibility.verdict(kind, report)
 
-    /** Can be used right now, in this app or in Android's own. */
-    fun works(kind: DeviceKind, report: ScanReport) = kind.stage != Stage.PLANNED && verdict(kind, report).support != Support.NO
+    /** Can be used with a cable right now, in this app or in Android's own. */
+    fun wired(kind: DeviceKind, report: ScanReport) = kind.stage != Stage.PLANNED && verdict(kind, report).support != Support.NO
+
+    /** Can be used over Bluetooth, as far as is known. */
+    fun wireless(kind: DeviceKind) = kind in WirelessHid.kinds && Engine.radio != Radio.NONE && Engine.radio != Radio.CLOSED
+
+    fun works(kind: DeviceKind, report: ScanReport) = wired(kind, report) || wireless(kind)
 
     /** What works on this phone comes first. */
     fun sorted(category: Category, report: ScanReport) =
@@ -38,6 +46,7 @@ class Devices(private val host: MainActivity) {
     fun note(kind: DeviceKind, report: ScanReport): String {
         val v = verdict(kind, report)
         return when {
+            v.support == Support.NO && wireless(kind) -> Texts.OVER_BLUETOOTH
             v.support != Support.YES -> Texts.reason(v.reason)
             kind.stage == Stage.PLANNED -> Texts.PLANNED_SHORT
             kind.stage == Stage.SYSTEM -> Texts.SECTION_SYSTEM
@@ -83,17 +92,32 @@ class Devices(private val host: MainActivity) {
         val v = verdict(kind, report)
         when {
             Engine.isBusy -> Unit
+            wireless(kind) -> choose(kind, report)
             v.support == Support.NO -> host.message(Texts.cant(kind), Texts.cantBody(v.reason))
             kind.stage == Stage.PLANNED -> host.message(Texts.planned(kind), Texts.PLANNED_BODY)
             kind.stage == Stage.SYSTEM -> explainSystem(kind)
             HomeScreen.needsImage(setOf(kind)) -> host.show(ImageScreen(host, setOf(kind)))
-            else -> {
-                // Both or neither is what people expect at a computer, and changing over then takes no unplugging.
-                val pair = setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE)
-                host.prefer = kind
-                host.plug(PlugRequest(if (kind in pair && !Compatibility.check(pair, report).blocked) pair else setOf(kind)))
-            }
+            else -> plug(kind, report)
         }
+    }
+
+    private fun plug(kind: DeviceKind, report: ScanReport) {
+        host.prefer = kind
+        host.plug(PlugRequest(if (kind in PAIR && !Compatibility.check(PAIR, report).blocked) PAIR else setOf(kind)))
+    }
+
+    /** Asks for cable or Bluetooth if there is a choice, with the way that was taken last time on top. */
+    private fun choose(kind: DeviceKind, report: ScanReport) {
+        if (!wired(kind, report)) return air(kind)
+        val ways = listOf(Choice(Texts.WAY_USB) { plug(kind, report) }, Choice(Texts.WAY_BLUETOOTH) { air(kind) })
+        host.ask(Texts.wayTitle(kind), Texts.WAY_BODY, null, *(if (host.store.way == Way.USB) ways else ways.reversed()).toTypedArray())
+    }
+
+    /** Over Bluetooth, with or without root. */
+    fun air(kind: DeviceKind) {
+        if (Engine.isBusy) return
+        host.prefer = kind
+        host.goWireless(PlugRequest(if (kind in PAIR) PAIR else setOf(kind)))
     }
 
     private fun explainSystem(kind: DeviceKind) {
@@ -114,6 +138,11 @@ class Devices(private val host: MainActivity) {
         } catch (_: SecurityException) {
             host.startActivity(Intent(Settings.ACTION_SETTINGS))
         }
+    }
+
+    private companion object {
+        /** Both or neither is what people expect at a computer, and changing over then takes no unplugging. */
+        val PAIR = setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE)
     }
 }
 
@@ -165,7 +194,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
         add(header(Texts.RESULT) { host.show(HomeScreen(host)) }, 0)
 
         val all = DeviceKind.values().toList()
-        val possible = all.filter { devices.verdict(it, report).support != Support.NO }
+        val possible = all.filter { devices.verdict(it, report).support != Support.NO || devices.wireless(it) }
         val ready = possible.filter { it.stage == Stage.BUILT_IN }
         val system = possible.filter { it.stage == Stage.SYSTEM }
         val planned = possible.filter { it.stage == Stage.PLANNED }
@@ -193,6 +222,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
         }
         if (ready.isEmpty()) add(card(text(Texts.EMPTY_READY, 15f), button(Texts.DIAGNOSE) { host.show(DiagnosticsScreen(host)) }, gap = 12), 20)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(4, 0), 12)
+        add(row(icon(R.drawable.ic_bluetooth, color.faint, 20), text(Texts.radio(Engine.radio), 13f, color.faint).at(weighted()), gap = 8).pad(4, 0), 8)
         section(Texts.SECTION_READY, ready)
         section(Texts.SECTION_SYSTEM, system)
         section(Texts.SECTION_PLANNED, planned)
@@ -222,7 +252,7 @@ class ComboScreen(host: MainActivity) : Screen(host) {
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
         add(header(Texts.COMBO) { host.show(HomeScreen(host)) }, 0)
         add(text(Texts.COMBO_HINT + "\n" + Texts.UNTESTED_SHORT, 14f, color.faint).pad(2, 0), 4)
-        for (k in DeviceKind.builtIn.filter { devices.works(it, report) }) {
+        for (k in DeviceKind.builtIn.filter { devices.wired(it, report) }) {
             val on = k in chosen
             val mark = if (on) icon(R.drawable.ic_check_circle, color.onSoft, 28) else icon(R.drawable.ic_add, color.faint, 28)
             add(devices.row(k, report, mark, brief = true) {

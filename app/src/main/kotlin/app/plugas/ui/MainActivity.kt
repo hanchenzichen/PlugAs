@@ -4,6 +4,8 @@ package app.plugas.ui
 import android.Manifest
 import android.app.Activity
 import android.app.Dialog
+import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -11,8 +13,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewAnimationUtils
@@ -24,8 +28,10 @@ import android.window.OnBackInvokedDispatcher
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import app.plugas.Engine
+import app.plugas.LinkState
 import app.plugas.Phase
 import app.plugas.Root
+import app.plugas.Way
 import app.plugas.core.CheckReport
 import app.plugas.core.CheckResult
 import app.plugas.core.CheckStep
@@ -33,6 +39,7 @@ import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
 import app.plugas.core.DiskImage
 import app.plugas.core.Layouts
+import app.plugas.core.PlugError
 import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
 import app.plugas.core.Support
@@ -108,6 +115,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Engine.observe(observer)
+        Engine.lookAtBluetooth()
         onEngineChanged()
     }
 
@@ -232,11 +240,76 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         screen?.refresh()
+        if (code == ASK_BLUETOOTH) if (mayUseBluetooth()) resumeWireless() else {
+            waiting = null
+            // After a second "no" Android doesn't ask again, so the settings are the only way left.
+            ask(
+                Texts.BT_PERMISSION_TITLE, Texts.error(PlugError.BLUETOOTH_DENIED), null,
+                Choice(Texts.OPEN_SETTINGS) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                },
+                Choice(Texts.CANCEL),
+            )
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code != ASK_BLUETOOTH) return
+        if (Engine.isBluetoothOn) resumeWireless() else waiting = null
+    }
+
+    // Over Bluetooth
+
+    /** What to go on with once Android's questions are answered: the devices, and whom to call. */
+    private var waiting: Pair<PlugRequest, String>? = null
+
+    /** The one place that starts Bluetooth. With [call], the address of a paired device, that one is called right away. */
+    fun goWireless(request: PlugRequest, call: String = "") {
+        waiting = request to call
+        if (mayUseBluetooth()) return resumeWireless()
+        ask(
+            Texts.BT_PERMISSION_TITLE, Texts.BT_PERMISSION_BODY, null,
+            Choice(Texts.GO_ON) { if (Build.VERSION.SDK_INT >= 31) requestPermissions(BLUETOOTH_PERMISSIONS, ASK_BLUETOOTH) },
+            Choice(Texts.CANCEL),
+        )
+    }
+
+    private fun mayUseBluetooth() = Build.VERSION.SDK_INT < 31 ||
+        BLUETOOTH_PERMISSIONS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    @Suppress("DEPRECATION")
+    private fun resumeWireless() {
+        val (request, call) = waiting ?: return
+        if (!Engine.isBluetoothOn) {
+            // Android asks whether to switch it on.
+            return open(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }
+        waiting = null
+        askNotify()
+        Engine.plug(request, Way.BLUETOOTH, call)
+    }
+
+    /** Android asks first, and stops showing the phone to others after two minutes. */
+    fun beFound() = open(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
+
+    @Suppress("DEPRECATION")
+    private fun open(question: Intent) = try {
+        startActivityForResult(question, if (question.action == BluetoothAdapter.ACTION_REQUEST_ENABLE) ASK_BLUETOOTH else 0)
+    } catch (_: ActivityNotFoundException) {
+        message(Texts.WAY_BLUETOOTH, Texts.error(PlugError.BLUETOOTH_CLOSED))
+    } catch (_: SecurityException) {
+        message(Texts.WAY_BLUETOOTH, Texts.error(PlugError.BLUETOOTH_DENIED))
     }
 
     private fun onEngineChanged() {
         if (Engine.root == Root.GRANTED) store.wasGranted = true
-        if (Engine.phase == Phase.PLUGGED) store.last = Engine.current
+        if (Engine.phase == Phase.PLUGGED) {
+            store.last = Engine.current
+            store.way = Engine.way
+            if (Engine.way == Way.BLUETOOTH && Engine.linkState == LinkState.CONNECTED) store.host = Engine.hostAddress
+        }
         when {
             Engine.phase == Phase.PLUGGED && screen !is ControlScreen && screen !is DiagnosticsScreen -> show(ControlScreen(this))
             Engine.phase == Phase.IDLE && screen is ControlScreen -> show(HomeScreen(this))
@@ -260,7 +333,8 @@ class MainActivity : Activity() {
             message(Texts.CHECK_TITLE, describe(checked))
         } else if (used.isNotEmpty() && Engine.phase == Phase.IDLE) {
             Engine.justUsed = emptySet()
-            askFeedback(used)
+            // Who has said that it works need not say so every time.
+            if (Engine.trialOver || used.any { store.feedback(it, Engine.way) != Store.GOOD }) askFeedback(used)
         }
     }
 
@@ -288,7 +362,7 @@ class MainActivity : Activity() {
     fun recover() = Engine.recover { ok -> if (ok) message(Texts.APP, Texts.RECOVERED) }
 
     fun measure() {
-        if (Engine.usbState != "configured") return message(Texts.DELAY, Texts.STATE_WAITING)
+        if (Engine.linkState != LinkState.CONNECTED) return message(Texts.DELAY, Texts.STATE_WAITING)
         ask(Texts.DELAY, Texts.DELAY_RUNNING, null)
         Engine.measure { delay ->
             val usual = delay?.within(50)
@@ -332,13 +406,18 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reallyPlug(request: PlugRequest) {
+    /** For the notification with the way back. Only once, and nothing depends on the answer. */
+    private fun askNotify() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !store.askedNotify
         ) {
             store.askedNotify = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+    }
+
+    private fun reallyPlug(request: PlugRequest) {
+        askNotify()
         // Pulling a drive while the computer writes to it would do harm, so that one gets no trial.
         val trial = request.image?.writable != true && request.kinds.any { !store.tried(it) }
         Engine.plug(if (trial) request.copy(trialSeconds = TRIAL_SECONDS) else request)
@@ -356,8 +435,8 @@ class MainActivity : Activity() {
     }
 
     private fun mark(kinds: Set<DeviceKind>, value: String) {
-        for (k in kinds) store.setFeedback(k, value)
-        if (value == Store.GOOD) for (k in kinds) store.setTried(k)
+        for (k in kinds) store.setFeedback(k, value, Engine.way)
+        if (value == Store.GOOD && Engine.way == Way.USB) for (k in kinds) store.setTried(k)
         screen?.refresh()
     }
 
@@ -406,6 +485,8 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_UNPLUG = "app.plugas.UNPLUG"
         const val TRIAL_SECONDS = 30
+        private const val ASK_BLUETOOTH = 2
+        private val BLUETOOTH_PERMISSIONS = arrayOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE")
         private const val UNFOLD_MS = 280L
 
         /** The least intrusive device this phone can be for a moment. */
@@ -470,9 +551,21 @@ class Store(private val prefs: SharedPreferences) {
 
     fun setTried(kind: DeviceKind) = prefs.edit().putBoolean("tried-$kind", true).apply()
 
-    fun feedback(kind: DeviceKind): String = prefs.getString("feedback-$kind", "").orEmpty()
+    /** How the devices in [last] were connected. */
+    var way: Way
+        get() = Way.values().firstOrNull { it.name == prefs.getString("last-way", "") } ?: Way.USB
+        set(v) = prefs.edit().putString("last-way", v.name).apply()
 
-    fun setFeedback(kind: DeviceKind, value: String) = prefs.edit().putString("feedback-$kind", value).apply()
+    /** The address of the Bluetooth device that was at the other end last. It never goes into the report. */
+    var host: String
+        get() = prefs.getString("last-host", "").orEmpty()
+        set(v) = prefs.edit().putString("last-host", v).apply()
+
+    fun feedback(kind: DeviceKind, way: Way = Way.USB): String = prefs.getString(feedbackKey(kind, way), "").orEmpty()
+
+    fun setFeedback(kind: DeviceKind, value: String, way: Way) = prefs.edit().putString(feedbackKey(kind, way), value).apply()
+
+    private fun feedbackKey(kind: DeviceKind, way: Way) = if (way == Way.USB) "feedback-$kind" else "feedback-bluetooth-$kind"
 
     private fun flag(key: String, usual: Boolean = false) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, usual)

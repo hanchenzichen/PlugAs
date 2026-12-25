@@ -12,12 +12,14 @@ import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.R
 import app.plugas.Root
+import app.plugas.Way
 import app.plugas.core.Category
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugRequest
 import app.plugas.core.ProbeResult
 import app.plugas.core.ScanReport
 import app.plugas.core.Support
+import app.plugas.core.WirelessHid
 import java.io.File
 
 /** What the phone can become, one block of colour for each of the six categories. */
@@ -55,6 +57,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (report != null || asking) add(left, status(), 14) else add(left, introduction(), 10)
         if (report == null || !ready) {
             if (!asking) add(left, rootCard(), 18)
+            if (!asking) bluetoothCard()
             preview()
             return
         }
@@ -103,12 +106,12 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             Engine.root == Root.ASKING -> Texts.ROOT_ASKING
             Engine.phase == Phase.SCANNING -> Texts.SCANNING
             Engine.phase == Phase.CHECKING -> Texts.CHECKING
-            Engine.phase == Phase.PLUGGING -> Texts.PLUGGING
-            Engine.phase == Phase.UNPLUGGING -> Texts.UNPLUGGING
+            Engine.phase == Phase.PLUGGING -> if (Engine.way == Way.USB) Texts.PLUGGING else Texts.CONNECTING_BLUETOOTH
+            Engine.phase == Phase.UNPLUGGING -> if (Engine.way == Way.USB) Texts.UNPLUGGING else Texts.CLOSING_BLUETOOTH
             else -> null
         }
         val words = if (waiting != null) text(waiting, 19f, WHITE, bold = true)
-        else column(text(Texts.NOW_NORMAL, 21f, WHITE, bold = true), text(Texts.NOW_NORMAL_HINT, 14f, 0xFFC6CCD8.toInt()), gap = 4)
+        else column(text(Texts.NOW_NORMAL, 21f, WHITE, bold = true), text(if (devices.wireless(DeviceKind.KEYBOARD)) Texts.NOW_NORMAL_AIR else Texts.NOW_NORMAL_HINT, 14f, 0xFFC6CCD8.toInt()), gap = 4)
         val sign = if (waiting != null) ProgressBar(host).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(YELLOW)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
@@ -136,6 +139,29 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             }.at(matchWide().apply { topMargin = dp(8) }),
             gap = 8,
         ).pad(22, 22).apply { background = shape(tone.fill) }
+    }
+
+    /** What works without root, so that nobody has to stop at the card above. */
+    private fun bluetoothCard() = with(kit) {
+        val kinds = WirelessHid.kinds.filter { devices.wireless(it) }.sorted()
+        if (kinds.isEmpty()) return@with
+        val last = host.store.last?.takeIf { host.store.way == Way.BLUETOOTH }
+        add(left, card(
+            row(icon(R.drawable.ic_bluetooth, color.onSoft, 26), text(Texts.BT_FREE_TITLE, 20f, bold = true).at(weighted()), gap = 10),
+            text(Texts.BT_FREE_BODY, 14f, color.faint),
+            row(*kinds.map { k ->
+                column(
+                    chip(iconOf(k), Tone.of(k).fill, Tone.of(k).ink, if (host.resources.configuration.screenWidthDp < 360) 44 else 52),
+                    text(Texts.name(k), 12f).at(wrap()).apply { gravity = Gravity.CENTER },
+                    gap = 6,
+                ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    tappable(Texts.name(k) + ", " + Texts.OVER_BLUETOOTH) { devices.air(k) }
+                }.at(weighted())
+            }.toTypedArray()).apply { gravity = Gravity.TOP },
+            gap = 12,
+        ), 12)
+        if (last != null) lastUsed(left, null)
     }
 
     /** Before the check nothing is known about this phone, so this only says what the app is about. */
@@ -251,20 +277,24 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         }
     }
 
-    private fun lastUsed(to: LinearLayout, report: ScanReport) = with(kit) {
-        val last = host.store.last?.takeIf { r -> r.kinds.all { devices.works(it, report) } }
+    private fun lastUsed(to: LinearLayout, report: ScanReport?) = with(kit) {
+        val air = host.store.way == Way.BLUETOOTH
+        val last = host.store.last?.takeIf { r -> r.kinds.all { if (air) devices.wireless(it) else report != null && devices.wired(it, report) } }
         val pair = PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))
-        val offer = last ?: pair.takeIf { r -> r.kinds.all { devices.works(it, report) } } ?: return@with
+        val offer = last ?: pair.takeIf { r -> report != null && r.kinds.all { devices.wired(it, report) } } ?: return@with
+        val wireless = last != null && air
         add(to, heading(if (last != null) Texts.LAST else Texts.POPULAR), 20)
         val signs = offer.kinds.sorted().take(3).map { icon(iconOf(it), color.text, 26) }
-        val file = offer.image?.let { File(it.path).name }
+        val file = offer.image?.let { File(it.path).name } ?: if (wireless) Texts.OVER_BLUETOOTH else null
         add(to, row(
             row(*signs.toTypedArray(), gap = 8),
             column(
                 text(Texts.names(offer.kinds), 16f, bold = true),
                 *(if (file != null) arrayOf<View>(text(file, 12f, color.faint)) else emptyArray()),
             ).at(weighted()),
-            button(Texts.PLUG, Kit.Look.MAIN) { if (!Engine.isBusy) host.plug(offer) },
+            button(if (wireless) Texts.CONNECT else Texts.PLUG, Kit.Look.MAIN) {
+                if (!Engine.isBusy) if (wireless) host.goWireless(offer, host.store.host) else host.plug(offer)
+            },
             gap = 12,
         ).pad(18, 12).apply { background = shape(color.card) }, 8)
     }

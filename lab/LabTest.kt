@@ -75,6 +75,27 @@ object LabTest : HelperClient.Listener {
         fun next(type: Int): Triple<Int, Int, Int> { while (true) { val e = q.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("no event, seen before: $seen"); seen.add(e); if (e.first == type) return e } }
         fun close() = ch.close()
     }
+    /** Two fingers land, move and lift, with [send] taking the reports to the computer. */
+    fun fingers(ev: Events, send: (ByteArray) -> Unit) {
+        val t = TouchState(); val slots = HashMap<Int, IntArray>(); var slot = 0
+        fun show(data: ByteArray) {
+            send(data)
+            while (true) {
+                val (type, code, v) = ev.q.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("no event")
+                if (type == 0 && code == 0) break
+                if (type != 3) continue
+                if (code == 0x2f) slot = v
+                val s = slots.getOrPut(slot) { intArrayOf(-1, 0, 0) }
+                if (code == 0x39) s[0] = v; if (code == 0x35) s[1] = v; if (code == 0x36) s[2] = v
+            }
+        }
+        fun now() = slots.values.filter { it[0] >= 0 }.map { it[1] to it[2] }.sortedBy { it.first }
+        t.down(7, 100, 200); show(t.report(0)); expect(now() == listOf(100 to 200)) { now() }
+        t.down(9, 30000, 32767); show(t.report(10)); expect(now() == listOf(100 to 200, 30000 to 32767)) { now() }
+        t.move(7, 150, 250); show(t.report(20)); expect(now() == listOf(150 to 250, 30000 to 32767)) { now() }
+        show(t.up(7, 30)!!); expect(now() == listOf(30000 to 32767)) { now() }
+        show(TouchState.RELEASE); expect(now().isEmpty()) { now() }
+    }
     fun sh(vararg c: String): String = RootHelper.run(c.toList())
 
     @JvmStatic fun main(args: Array<String>) {
@@ -89,6 +110,9 @@ object LabTest : HelperClient.Listener {
         File(g1, "UDC").writeText("dummy_udc.0\n")
         until("phone connected") { if (rd("/sys/class/udc/dummy_udc.0/state") == "configured") true else null }
         val before = picture("g1")
+
+        WirelessLab.run()
+        if (System.getProperty("lab.part") == "wireless") return end()
 
         lateinit var c: HelperClient
         check("helper starts and greets") { c = start() }
@@ -184,24 +208,7 @@ object LabTest : HelperClient.Listener {
         check("touch screen: two fingers land, move and lift") {
             c.unplug(); c.plug(PlugRequest(setOf(DeviceKind.TOUCHSCREEN))); ready()
             val ev = Events(input("PlugAs PlugAs Touch")); Thread.sleep(300)
-            val t = TouchState(); val slots = HashMap<Int, IntArray>(); var slot = 0
-            fun show(data: ByteArray) {
-                c.send(DeviceKind.TOUCHSCREEN, data)
-                while (true) {
-                    val (type, code, v) = ev.q.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("no event")
-                    if (type == 0 && code == 0) break
-                    if (type != 3) continue
-                    if (code == 0x2f) slot = v
-                    val s = slots.getOrPut(slot) { intArrayOf(-1, 0, 0) }
-                    if (code == 0x39) s[0] = v; if (code == 0x35) s[1] = v; if (code == 0x36) s[2] = v
-                }
-            }
-            fun now() = slots.values.filter { it[0] >= 0 }.map { it[1] to it[2] }.sortedBy { it.first }
-            t.down(7, 100, 200); show(t.report(0)); expect(now() == listOf(100 to 200)) { now() }
-            t.down(9, 30000, 32767); show(t.report(10)); expect(now() == listOf(100 to 200, 30000 to 32767)) { now() }
-            t.move(7, 150, 250); show(t.report(20)); expect(now() == listOf(150 to 250, 30000 to 32767)) { now() }
-            show(t.up(7, 30)!!); expect(now() == listOf(30000 to 32767)) { now() }
-            show(TouchState.RELEASE); expect(now().isEmpty()) { now() }
+            fingers(ev) { c.send(DeviceKind.TOUCHSCREEN, it) }
             ev.close(); c.unplug()
             c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD))); ready(); input(name)
         }
@@ -215,6 +222,8 @@ object LabTest : HelperClient.Listener {
             c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD))); ready(); input(name)
         }
         check("a computer that stops listening: no key hangs, unplugging works") {
+            // The gamepad comes last. What is sent before the computer has set it up is dropped without a notice.
+            until("gamepad") { if ("js0" in rd("/proc/bus/input/devices")) true else null }; Thread.sleep(300)
             // Nothing on the computer has the gamepad open now, so the kernel doesn't ask for its reports.
             fun press(i: Int) = c.send(DeviceKind.GAMEPAD, GamepadState(buttons = 1 shl i % 8).report())
             stalls.clear(); repeat(400) { press(it) }
@@ -394,7 +403,8 @@ object LabTest : HelperClient.Listener {
             expect(bad.isEmpty()) { bad }
         }
         c.close()
-        println(if (failed == 0) "LAB: ALL PASSED" else "LAB: $failed FAILED")
+        end()
     }
+    private fun end() = println(if (failed == 0) "LAB: ALL PASSED" else "LAB: $failed FAILED")
     private fun ry() = 0
 }

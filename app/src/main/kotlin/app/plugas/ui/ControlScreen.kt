@@ -11,8 +11,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.plugas.Engine
+import app.plugas.LinkState
 import app.plugas.Phase
 import app.plugas.R
+import app.plugas.Way
 import app.plugas.core.DeviceKind
 
 /**
@@ -21,11 +23,14 @@ import app.plugas.core.DeviceKind
  */
 class ControlScreen(host: MainActivity) : Screen(host) {
     private val kinds = Engine.current?.kinds.orEmpty().sorted()
+    private val wireless = Engine.way == Way.BLUETOOTH
     private val panels = HashMap<DeviceKind, Panel>()
     private var active: DeviceKind = host.prefer?.takeIf { it in kinds } ?: kinds.firstOrNull() ?: DeviceKind.MOUSE
     override var kit: Kit = kitFor(active)
         private set
 
+    /** Takes the place of the controls while there is nobody at the other end of Bluetooth. */
+    private var hosts: HostPanel? = null
     private lateinit var status: TextView
     private lateinit var cable: CableView
     private lateinit var warning: View
@@ -38,6 +43,8 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     init {
         open(active)
     }
+
+    private val alone get() = wireless && Engine.linkState != LinkState.CONNECTED
 
     private fun kitFor(kind: DeviceKind) = Kit(host, Palette.full(host.night, Tone.of(kind)))
 
@@ -57,25 +64,32 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         root.removeCallbacks(tick)
         active = kind
         kit = kitFor(kind)
-        val panel = panels.getOrPut(kind) { Panel.create(host, kit, kind, kinds) { go(it) } }
-        (panel.view.parent as? ViewGroup)?.removeView(panel.view)
+        hosts?.release()
+        hosts = if (alone) HostPanel(host, kit) else null
+        val content = hosts?.view ?: panels.getOrPut(kind) { Panel.create(host, kit, kind, kinds) { go(it) } }.view
+        (content.parent as? ViewGroup)?.removeView(content)
         root.removeAllViews()
-        root.addView(with(kit) { if (low) column(top(), trial(), stalled(), panel.view.at(fill())) else column(top(), trial(), stalled(), tabs(), panel.view.at(fill())) })
+        root.addView(with(kit) {
+            if (low || hosts != null) column(top(), trial(), stalled(), content.at(fill()))
+            else column(top(), trial(), stalled(), tabs(), content.at(fill()))
+        })
     }
 
     private fun top() = with(kit) {
-        val title = text(Texts.names(kinds), if (low || kinds.size > 2) 19f else 27f, bold = true).apply { isAccessibilityHeading = true }
+        val names = Texts.names(kinds)
+        val title = text(names, if (low || names.length > 12) 19f else 27f, bold = true).apply { isAccessibilityHeading = true }
         status = text("", if (low) 13f else 14f)
         cable = CableView(host, color.text, if (color.isDark) 0xFF7CFFB2.toInt() else color.text, color.text and 0x00FFFFFF or 0x4D000000)
-        val state = row(cable.at(LinearLayout.LayoutParams(dp(34), dp(20))), status.at(weighted()), gap = 8)
+        val sign = if (wireless) icon(R.drawable.ic_bluetooth, color.text, 20) else cable.at(LinearLayout.LayoutParams(dp(34), dp(20)))
+        val state = row(sign, status.at(weighted()), gap = 8)
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         val turn = iconButton(R.drawable.ic_mobile_rotate, Texts.TURN) {
             val now = host.resources.configuration
             host.turn(now.screenWidthDp <= now.screenHeightDp)
         }
-        val out = button(Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
-        if (low) row(if (kinds.size > 1) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), turn, out, gap = 8).pad(Kit.EDGE, 2)
+        val out = button(if (wireless) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
+        if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), turn, out, gap = 8).pad(Kit.EDGE, 2)
         else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
     }
 
@@ -95,7 +109,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     }
 
     private fun stalled(): View = with(kit) {
-        warning = row(icon(R.drawable.ic_error, color.text, 20), text(Texts.STALLED, 13f).at(weighted()), gap = 8).pad(Kit.EDGE, 4)
+        warning = row(icon(R.drawable.ic_error, color.text, 20), text(if (wireless) Texts.BT_STALLED else Texts.STALLED, 13f).at(weighted()), gap = 8).pad(Kit.EDGE, 4)
         warning
     }
 
@@ -117,20 +131,29 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     override fun refresh() {
         // Again after coming back, because leaving clears it.
         host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (alone != (hosts != null)) {
+            panels[active]?.release()
+            open(active)
+        }
         status.text = when {
-            Engine.phase == Phase.UNPLUGGING -> Texts.UNPLUGGING
-            else -> when (Engine.usbState) {
-                "configured" -> Texts.STATE_READY
-                "suspended" -> Texts.STATE_SUSPENDED
-                "unknown" -> Texts.STATE_UNKNOWN
-                "not attached", "none", "" -> Texts.STATE_WAITING
-                else -> Texts.STATE_NEGOTIATING
+            Engine.phase == Phase.UNPLUGGING -> if (wireless) Texts.CLOSING_BLUETOOTH else Texts.UNPLUGGING
+            wireless -> when (Engine.linkState) {
+                LinkState.CONNECTED -> Texts.connected(Engine.hostName)
+                LinkState.NEGOTIATING -> Texts.BT_CALLING
+                else -> Texts.BT_WAITING
+            }
+            else -> when (Engine.linkState) {
+                LinkState.CONNECTED -> Texts.STATE_READY
+                LinkState.SLEEPING -> Texts.STATE_SUSPENDED
+                LinkState.UNKNOWN -> Texts.STATE_UNKNOWN
+                LinkState.WAITING -> Texts.STATE_WAITING
+                LinkState.NEGOTIATING -> Texts.STATE_NEGOTIATING
             }
         }
-        cable.lit = Engine.usbState == "configured"
+        cable.lit = Engine.linkState == LinkState.CONNECTED
         warning.visibility = if (Engine.stalled) View.VISIBLE else View.GONE
         showTrial()
-        panels[active]?.refresh()
+        hosts?.refresh() ?: panels[active]?.refresh()
     }
 
     override fun onResize() {
@@ -150,6 +173,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     override fun onLeave() {
         root.removeCallbacks(tick)
+        hosts?.release()
         for (p in panels.values) p.release()
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }

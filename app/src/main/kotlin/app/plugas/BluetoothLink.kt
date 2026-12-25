@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app.plugas
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppSdpSettings
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import app.plugas.core.Delay
+import app.plugas.core.DelayTest
+import app.plugas.core.DeviceKind
+import app.plugas.core.NumberedReport
+import app.plugas.core.Outbox
+import app.plugas.core.PlugError
+import app.plugas.core.PlugException
+import app.plugas.core.PlugRequest
+import app.plugas.core.WirelessHid
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
+
+/** Whether this phone lets apps be a Bluetooth keyboard. */
+enum class Radio {
+    /** Not asked yet. */
+    UNKNOWN,
+
+    /** No Bluetooth at all. */
+    NONE,
+
+    /** Switched off, so there is no telling. */
+    OFF,
+
+    /** The phone maker left this part of Android out. */
+    CLOSED,
+    OPEN,
+}
+
+/** A device that this phone is paired with. */
+data class Host(val address: String, val name: String, val type: Type) {
+    enum class Type { COMPUTER, PHONE, SCREEN, OTHER }
+}
+
+/**
+ * Bluetooth, through the part of Android that is made for this since version 9; no root needed. It
+ * never searches and never agrees to pair: the other end looks for the phone, and both people confirm.
+ *
+ * Only compiled so far. The virtual machine has no Bluetooth of Android's, so this needs real phones.
+ */
+@SuppressLint("MissingPermission") // The activity asks first, and a refusal is caught in [guarded].
+class BluetoothLink(private val app: Context, private val events: Link.Events) : Link {
+    private val adapter: BluetoothAdapter? = app.getSystemService(BluetoothManager::class.java)?.adapter
+    private val callbacks = Executors.newSingleThreadExecutor { Thread(it, "bluetooth") }
+    private val outbox = Outbox()
+
+    /** When the light of Caps Lock changed. */
+    private val lights = ArrayBlockingQueue<Long>(64)
+    @Volatile private var caps = false
+    @Volatile private var service: BluetoothHidDevice? = null
+    @Volatile private var host: BluetoothDevice? = null
+
+    /** Set between plugging in and out. */
+    @Volatile private var active = false
+    @Volatile private var kinds: Set<DeviceKind> = emptySet()
+
+    /** The other end asked for the simple language of a BIOS. */
+    @Volatile private var simple = false
+    private var registered: CompletableFuture<Boolean>? = null
+    private var sender: Thread? = null
+
+    val isOn: Boolean get() = adapter?.isEnabled == true
+
+    /** The name under which the other end finds this phone. */
+    val phoneName: String get() = guarded("") { adapter?.name.orEmpty() }
+
+    /** The device at the other end, if there is one. */
+    val hostName: String get() = guarded("") { host?.let { it.name ?: "?" }.orEmpty() }
+
+    val hostAddress: String get() = host?.address.orEmpty()
+
+    /** Asks Android whether it offers this at all. From the main thread; [done] comes there too. */
+    fun check(done: (Radio) -> Unit) {
+        val adapter = adapter ?: return done(Radio.NONE)
+        if (!adapter.isEnabled) return done(Radio.OFF)
+        var answered = false
+        fun answer(r: Radio) {
+            if (!answered) done(r)
+            answered = true
+        }
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                adapter.closeProfileProxy(profile, proxy)
+                answer(Radio.OPEN)
+            }
+
+            override fun onServiceDisconnected(profile: Int) = Unit
+        }
+        if (!guarded(false) { adapter.getProfileProxy(app, listener, BluetoothProfile.HID_DEVICE) }) return answer(Radio.CLOSED)
+        Handler(Looper.getMainLooper()).postDelayed({ answer(Radio.CLOSED) }, SERVICE_SECONDS * 1000)
+    }
+
+    /** Everything this phone is paired with that could take a keyboard. */
+    fun hosts(): List<Host> = guarded(emptyList()) {
+        adapter?.bondedDevices.orEmpty().mapNotNull { d ->
+            typeOf(d.bluetoothClass)?.let { Host(d.address, d.name ?: d.address.takeLast(5), it) }
+        }.sortedWith(compareBy({ it.type }, { it.name }))
+    }
+
+    /** Null for headphones, keyboards and the like. */
+    private fun typeOf(c: BluetoothClass?): Host.Type? = when (c?.majorDeviceClass) {
+        BluetoothClass.Device.Major.COMPUTER -> Host.Type.COMPUTER
+        BluetoothClass.Device.Major.PHONE -> Host.Type.PHONE
+        BluetoothClass.Device.Major.AUDIO_VIDEO -> when (c.deviceClass) {
+            BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX, BluetoothClass.Device.AUDIO_VIDEO_VIDEO_MONITOR,
+            BluetoothClass.Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER, BluetoothClass.Device.AUDIO_VIDEO_VIDEO_GAMING_TOY,
+            BluetoothClass.Device.AUDIO_VIDEO_UNCATEGORIZED,
+            -> Host.Type.SCREEN
+            else -> null
+        }
+        BluetoothClass.Device.Major.PERIPHERAL, BluetoothClass.Device.Major.WEARABLE, BluetoothClass.Device.Major.HEALTH,
+        BluetoothClass.Device.Major.IMAGING, BluetoothClass.Device.Major.NETWORKING,
+        -> null
+        else -> Host.Type.OTHER
+    }
+
+    override fun plug(request: PlugRequest) {
+        if (!WirelessHid.kinds.containsAll(request.kinds)) throw PlugException(PlugError.BAD_REQUEST, "not over Bluetooth: ${request.kinds}")
+        if (adapter == null) throw PlugException(PlugError.BLUETOOTH_CLOSED, "no adapter")
+        if (!adapter.isEnabled) throw PlugException(PlugError.BLUETOOTH_OFF, "adapter is off")
+        try {
+            val s = open(adapter) ?: throw PlugException(PlugError.BLUETOOTH_CLOSED, "no HID device service")
+            service = s
+            val ready = CompletableFuture<Boolean>()
+            registered = ready
+            kinds = request.kinds
+            outbox.clear()
+            // From here on a computer that knows the phone may connect by itself.
+            active = true
+            val sdp = BluetoothHidDeviceAppSdpSettings("PlugAs", "Keyboard and mouse", "PlugAs", BluetoothHidDevice.SUBCLASS1_COMBO, WirelessHid.DESCRIPTOR)
+            if (!s.registerApp(sdp, null, null, callbacks, callback) || !within(ready, SERVICE_SECONDS, false)) {
+                throw PlugException(PlugError.BLUETOOTH_BUSY, "registration refused")
+            }
+            sender = thread(name = "bluetooth-send", isDaemon = true) { pump() }
+        } catch (e: SecurityException) {
+            close()
+            throw PlugException(PlugError.BLUETOOTH_DENIED, e.message.orEmpty(), e)
+        } catch (e: PlugException) {
+            close()
+            throw e
+        }
+    }
+
+    /** Calls a device that this phone is paired with. The answer comes as a state. */
+    fun connect(address: String) {
+        val s = service ?: return
+        val target = guarded(null) { adapter?.getRemoteDevice(address) } ?: return
+        events.onState(Way.BLUETOOTH, LinkState.NEGOTIATING)
+        val old = host
+        if (old != null && old != target) guarded(false) { s.disconnect(old) }
+        if (!guarded(false) { s.connect(target) }) {
+            events.onLog("bluetooth: connect refused")
+            events.onState(Way.BLUETOOTH, if (host == null) LinkState.WAITING else LinkState.CONNECTED)
+        }
+    }
+
+    override fun unplug() {
+        active = false
+        sender?.join(1000)
+        val end = host
+        if (end != null) {
+            // Nothing may stay pressed over there.
+            for (r in WirelessHid.released(kinds)) deliver(r)
+            Thread.sleep(RELEASE_MS)
+            guarded(false) { service?.disconnect(end) }
+        }
+        close()
+    }
+
+    private fun close() {
+        active = false
+        val s = service ?: return
+        service = null
+        host = null
+        guarded(false) { s.unregisterApp() }
+        guarded(Unit) { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, s) }
+    }
+
+    override fun send(kind: DeviceKind, data: ByteArray) {
+        if (host == null) return
+        val report = WirelessHid.report(kind, data) ?: return
+        if (!outbox.add(report)) drop()
+    }
+
+    override fun measure(presses: Int): Delay {
+        if (host == null || DeviceKind.KEYBOARD !in kinds) throw PlugException(PlugError.BAD_REQUEST, "no computer on the keyboard")
+        return DelayTest.run(presses, lights) { data -> WirelessHid.report(DeviceKind.KEYBOARD, data)?.let { deliver(it) } }
+    }
+
+    /** Sends one report after the other, no faster than the radio can take them. */
+    private fun pump() {
+        while (active) {
+            val next = outbox.take(200) ?: continue
+            if (host == null) continue
+            if (deliver(next)) {
+                Thread.sleep(PACE_MS)
+            } else {
+                drop()
+                // What was dropped ends with "nothing pressed", which is tried again until it arrives.
+                Thread.sleep(STALL_MS)
+            }
+        }
+    }
+
+    /** Forgets what waits, and makes sure that nothing stays pressed. */
+    private fun drop() {
+        outbox.clear()
+        for (r in WirelessHid.released(kinds)) outbox.add(r)
+        if (host != null) events.onStalled()
+    }
+
+    private fun deliver(report: NumberedReport): Boolean {
+        val r = if (simple) WirelessHid.simple(report) ?: return true else report
+        repeat(TRIES) {
+            val s = service ?: return false
+            val to = host ?: return false
+            if (guarded(false) { s.sendReport(to, r.id, r.data) }) return true
+            Thread.sleep(PACE_MS)
+        }
+        return false
+    }
+
+    private val callback = object : BluetoothHidDevice.Callback() {
+        override fun onAppStatusChanged(device: BluetoothDevice?, isRegistered: Boolean) {
+            // The first answer is the one that plugging in waits for.
+            if (registered?.complete(isRegistered) == true) return
+            // Bluetooth was switched off, or another app took over.
+            if (!isRegistered && active) lost()
+        }
+
+        override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
+            if (!active) return
+            when (state) {
+                BluetoothProfile.STATE_CONNECTED -> {
+                    host = device
+                    simple = false
+                    outbox.clear()
+                    events.onState(Way.BLUETOOTH, LinkState.CONNECTED)
+                }
+                BluetoothProfile.STATE_CONNECTING -> if (host == null) events.onState(Way.BLUETOOTH, LinkState.NEGOTIATING)
+                BluetoothProfile.STATE_DISCONNECTED -> if (host == null || host == device) {
+                    host = null
+                    outbox.clear()
+                    events.onState(Way.BLUETOOTH, LinkState.WAITING)
+                }
+            }
+        }
+
+        override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, bufferSize: Int) {
+            // Only input can be asked for: this device has no settings, and the lights are the computer's.
+            val answer = if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) WirelessHid.answer(id.toInt()) else null
+            guarded(false) {
+                if (answer != null) service?.replyReport(device, type, id, answer)
+                else service?.reportError(device, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
+            }
+        }
+
+        override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
+            onInterruptData(device, id, data)
+            guarded(false) { service?.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS) }
+        }
+
+        override fun onSetProtocol(device: BluetoothDevice, protocol: Byte) {
+            simple = protocol == BluetoothHidDevice.PROTOCOL_BOOT_MODE
+        }
+
+        /** The only thing a computer tells a keyboard: which lights are on. */
+        override fun onInterruptData(device: BluetoothDevice, id: Byte, data: ByteArray) {
+            if (id.toInt() != WirelessHid.KEYBOARD_ID || data.isEmpty()) return
+            val on = data[0].toInt() and CAPS_LIGHT != 0
+            if (on != caps) lights.offer(System.nanoTime())
+            caps = on
+        }
+
+        override fun onVirtualCableUnplug(device: BluetoothDevice) = onConnectionStateChanged(device, BluetoothProfile.STATE_DISCONNECTED)
+    }
+
+    private fun lost() {
+        close()
+        events.onClosed(Way.BLUETOOTH)
+    }
+
+    /** Waits for Android's Bluetooth to hand out this service. Never on the main thread, where it arrives. */
+    private fun open(adapter: BluetoothAdapter): BluetoothHidDevice? {
+        val arrived = CompletableFuture<BluetoothHidDevice?>()
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                // Too late: nobody waits for it any more.
+                if (!arrived.complete(proxy as? BluetoothHidDevice)) adapter.closeProfileProxy(profile, proxy)
+            }
+
+            override fun onServiceDisconnected(profile: Int) {
+                if (active) lost()
+            }
+        }
+        if (!adapter.getProfileProxy(app, listener, BluetoothProfile.HID_DEVICE)) return null
+        return within(arrived, SERVICE_SECONDS, null)
+    }
+
+    private fun <T> within(answer: CompletableFuture<T>, seconds: Long, otherwise: T): T = try {
+        answer.get(seconds, TimeUnit.SECONDS)
+    } catch (_: TimeoutException) {
+        // Whoever answers now can see that it was too late.
+        answer.complete(otherwise)
+        otherwise
+    }
+
+    /** The permission can be taken away at any moment. */
+    private inline fun <T> guarded(otherwise: T, block: () -> T): T = try {
+        block()
+    } catch (e: SecurityException) {
+        events.onLog("bluetooth: ${e.message}")
+        otherwise
+    }
+
+    private companion object {
+        const val SERVICE_SECONDS = 4L
+
+        /** As often as a common USB mouse reports. */
+        const val PACE_MS = 8L
+        const val STALL_MS = 300L
+        const val RELEASE_MS = 60L
+        const val TRIES = 5
+        const val CAPS_LIGHT = 0x02
+    }
+}

@@ -1,12 +1,14 @@
 # PlugAs: notes for whoever works on the code
 
-An Android app (Kotlin, framework views only, no libraries) that lets a rooted phone pose as other USB devices.
+An Android app (Kotlin, framework views only, no libraries) that lets a phone pose as other devices: over USB with root, over Bluetooth without.
 
 ## Layout
 - `core/`: plain Kotlin without Android. Detection, ConfigFS, HID reports, disk images, and the root helper with its protocol.
 - `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app keeps the chosen one in `Store.layout`.
 - `core/scan/`: reads QR and bar codes from a grey picture. `ui/ScannerPanel.kt` feeds it from the camera.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown, Chinese and English side by side.
+- `Link.kt`: the interface between the screens and a connection. `UsbLink` (root helper) and `BluetoothLink` (Android's `BluetoothHidDevice`) implement it; `Engine.way` says which one is in use. Panels send the bytes of a USB device whatever the way.
+- `core/Wireless.kt`: the one descriptor for Bluetooth, the translation of USB reports, and the `Outbox` that joins waiting movements.
 - `ui/Theme.kt`: colours (`Tone` per category, `Palette.plain` for lists, `Palette.full` for a device in use) and the building blocks (`Kit`). A state is never shown by colour alone.
 - `ui/Panels.kt`: the controls of each device. A panel lets go of everything in `release` and rearranges itself in `onResize`.
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
@@ -27,15 +29,20 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
 9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
 
+10. The Bluetooth descriptor never changes for a paired device: the other end remembers it. A change means everyone has to pair again, so say so in the release notes.
+11. Never search for Bluetooth devices and never confirm a pairing. No Bluetooth address or name goes into the diagnostic report.
+
 ## Proven, documented only, needs a phone
 - Proven in the lab (kernels 5.15, 6.8 and 7.0): detection, switching and going back, the 30-second trial, the self-check, keyboard, mouse, gamepad, disk, CD, serial, MIDI, crash recovery.
 - Proven in the lab too: touch screen, scanner as a keyboard, delay measurement, 24 of the 31 keyboard layouts (typed on a Linux console; needs `apt install kbd console-data`). `DeviceKind.pluggable` lists what the helper can plug in, `Stage.BUILT_IN` what the app offers.
 - Proven with drawn pictures only: `core/scan`. Run `lab/scan-pictures.py` and `lab/scan.sh` after changing it; a misread counts as a failure, a miss does not.
+- Proven in the lab too: what a Linux computer makes of the Bluetooth reports (through uhid). A touch screen in the same descriptor makes Linux drop the mouse and the gamepad, so it stays on USB.
+- Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
 - Only compiled: the camera in `ui/ScannerPanel.kt`.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, webcam and tethering screens.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` (on an old and a new kernel), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (`LAB_PART=wireless` for Bluetooth alone), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

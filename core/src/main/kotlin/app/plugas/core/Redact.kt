@@ -5,8 +5,9 @@ package app.plugas.core
 object Redact {
     private const val STORAGE = "(/data/media/\\d+|/mnt/[a-z_]+/\\d+/emulated/\\d+|/sdcard|/storage)/"
 
-    /** File names can be private, and error messages from the kernel may quote them. */
+    /** File names can be private, and error messages from the kernel may quote them. Bluetooth addresses identify devices. */
     fun report(text: String): String = text
         .replace(Regex(STORAGE + "[^\\n]*?\\.(img|iso)", RegexOption.IGNORE_CASE), "<image>")
         .replace(Regex(STORAGE + "[^\\n]*"), "<file>")
+        .replace(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"), "<bluetooth>")
 }

@@ -11,6 +11,7 @@ import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.R
+import app.plugas.Way
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
 import app.plugas.core.Redact
@@ -69,6 +70,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
     private fun report(): String = buildString {
         appendLine("PlugAs ${host.version}")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.VERSION.CODENAME}, patch ${Build.VERSION.SECURITY_PATCH})")
+        appendLine("bluetooth: ${Engine.radio}")
         appendLine("root: ${Engine.root} ${Engine.rootDetail}".trim())
         if (host.store.lastCheck.isNotEmpty()) appendLine(Redact.report(host.store.lastCheck))
         if (host.store.lastDelay.isNotEmpty()) appendLine(host.store.lastDelay)
@@ -88,7 +90,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
             for ((k, v) in r.probeErrors) appendLine("  $k: $v")
             if (r.lastFailure.isNotEmpty()) appendLine("phone restarted while plugged as ${r.lastFailure}")
         }
-        appendLine("feedback " + DeviceKind.builtIn.joinToString(" ") { "$it=${host.store.feedback(it).ifEmpty { "?" }}" })
+        for (way in Way.values()) appendLine("feedback $way " + DeviceKind.builtIn.joinToString(" ") { "$it=${host.store.feedback(it, way).ifEmpty { "?" }}" })
         appendLine("--- log")
         append(Redact.report(Engine.log))
     }

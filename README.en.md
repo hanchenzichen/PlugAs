@@ -2,7 +2,7 @@
 
 **Connect your phone to a computer and it becomes a keyboard, a mouse, a USB drive and more.**
 
-Whatever the computer is missing, the phone can be. All it takes is a cable, with nothing to install on the computer. One tap later it is just a phone again.
+Whatever the computer is missing, the phone can be. It takes a cable or Bluetooth, and nothing to install on the computer. One tap later it is just a phone again.
 
 [简体中文](README.md)
 
@@ -11,6 +11,7 @@ Whatever the computer is missing, the phone can be. All it takes is a cable, wit
 <img src="docs/pictures/en-mouse.png" width="200" alt="Mouse and keyboard together">
 <img src="docs/pictures/en-result.png" width="200" alt="What this phone can be">
 <img src="docs/pictures/en-drive.png" width="200" alt="Choosing an image to be the USB drive">
+<img src="docs/pictures/en-bluetooth.png" width="200" alt="Over Bluetooth: choosing a computer, tablet or TV">
 </p>
 <p><img src="docs/pictures/en-board.png" width="620" alt="Turned sideways it is a full computer keyboard"></p>
 
@@ -22,43 +23,48 @@ Whatever the computer is missing, the phone can be. All it takes is a cable, wit
 - **A broken keyboard, or a comfortable sofa:** the phone is a keyboard and a touchpad. Turned sideways it is a full computer keyboard, and Fn with the space bar changes over to the mouse.
 - **No USB stick at hand:** install a system from an ISO or IMG on the phone, or make an empty drive and copy files.
 - **Counting stock, noting parcels:** scan a code and it is typed into the table on the computer.
+- **The remote is gone:** over Bluetooth the phone is a keyboard and a touchpad for TVs, tablets and computers, without root.
 - **One gamepad short:** the phone is the second one.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
 
-People with a rooted phone. Android decides what a phone is on USB and normal apps can't change that, so root is a must. PlugAs uses it for this only, and unplugging or a restart undoes it.
+- **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks.
+- **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this only, and unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner, and for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair.
 
 ## Getting started
 
-You need Android 9 or later, rooted with Magisk, KernelSU or APatch, and a cable that carries data. The kernel has to play along too; the app finds that out for you.
+For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and a cable that carries data. The kernel has to play along too; the app finds that out for you. For Bluetooth alone, Android 9 or later is enough, and you can skip steps 2 and 3.
 
 1. **Install:** there is no release yet. Open the latest successful build on the [Actions](../../actions) page and download `plugas-debug-apk` at the bottom (GitHub asks you to sign in), or build it yourself as described below. These packages are signed differently every time, so uninstall the old one before you install a new one.
 2. **Look:** open the app and allow root. It tells you what this phone can be, and why not where it can't.
 3. **Check:** connect the computer and start the self-check. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
 4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Works, keep it”.
+5. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, then Bluetooth. The first time, follow the three steps on the screen to pair. After that, one tap on the name connects.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
 ## What it can be
 
-| Device | In the app | Virtual machine | Real phone |
-| --- | --- | --- | --- |
-| Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts | Passed | Untested |
-| Mouse | Touchpad gestures, a scroll lane, three buttons, media keys | Passed | Untested |
-| Touchscreen | Touch the computer's screen from the phone, up to five fingers | Passed | Untested |
-| Gamepad | Two sticks, D-pad, 12 buttons | Passed | Untested |
-| Scanner | QR codes, goods and parcel codes, through the camera | Typing passed; reading tested with drawn pictures only, the camera not at all | Untested |
-| USB drive | A new blank drive, or your own .img or .iso | Passed | Untested |
-| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | Passed | Untested |
-| MIDI | Multi-touch piano keys | Passed | Untested |
-| Serial port | Text both ways | Passed | Untested |
-| USB network, webcam | Takes you to Android's own feature | Not applicable | Untested |
-| Sound card, security key, card reader, printer | Detection only, not made yet | Partly detected | Untested |
+| Device | In the app | Bluetooth | Virtual machine | Real phone |
+| --- | --- | --- | --- | --- |
+| Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts | Yes | Passed | Untested |
+| Mouse | Touchpad gestures, a scroll lane, three buttons, media keys | Yes | Passed | Untested |
+| Touchscreen | Touch the computer's screen from the phone, up to five fingers | No | Passed | Untested |
+| Gamepad | Two sticks, D-pad, 12 buttons | Yes | Passed | Untested |
+| Scanner | QR codes, goods and parcel codes, through the camera | Yes | Typing passed; reading tested with drawn pictures only, the camera not at all | Untested |
+| USB drive | A new blank drive, or your own .img or .iso | No | Passed | Untested |
+| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | No | Passed | Untested |
+| MIDI | Multi-touch piano keys | No | Passed | Untested |
+| Serial port | Text both ways | No | Passed | Untested |
+| USB network, webcam | Takes you to Android's own feature | No | Not applicable | Untested |
+| Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
+
+For Bluetooth, the virtual machine shows that a Linux computer understands what is sent: it finds the keyboard, mouse, media keys and gamepad. Android's own Bluetooth was only tried against a stand-in, so pairing and connecting still need a real phone. The touchscreen stays on the cable, because tests showed that Linux and Android would otherwise lose the mouse and the gamepad.
 
 Several can be plugged in together, up to four of the first five. The app is in English and Simplified Chinese and follows the phone's language.
 

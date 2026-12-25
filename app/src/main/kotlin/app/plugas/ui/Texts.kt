@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
+import app.plugas.Host
+import app.plugas.Radio
 import app.plugas.core.Category
 import app.plugas.core.CheckStep
 import app.plugas.core.ComboProblem
@@ -27,6 +29,7 @@ object Texts {
 
     // Words used in many places
     val BACK get() = say("返回", "Back")
+    val GO_ON get() = say("继续", "Continue")
     val CANCEL get() = say("取消", "Cancel")
     val CLOSE get() = say("知道了", "OK")
     val PLUG get() = say("插上", "Plug in")
@@ -58,6 +61,7 @@ object Texts {
     // Start screen
     val NOW_NORMAL get() = say("现在是普通手机", "Just a phone for now")
     val NOW_NORMAL_HINT get() = say("插上数据线，选一样就变", "Connect the cable and pick one")
+    val NOW_NORMAL_AIR get() = say("插线或用蓝牙，选一样就变", "Cable or Bluetooth, pick one")
     val DIAGNOSE get() = say("诊断", "Diagnostics")
     val LAST get() = say("上次用的", "Last used")
     val POPULAR get() = say("常用", "Popular")
@@ -109,6 +113,61 @@ object Texts {
     // Several at once
     val COMBO_HINT get() = say("点选几样，一起插到电脑上", "Pick a few and plug them in together")
     val COMBO_OK get() = say("可以一起用", "These go together")
+
+    // Cable or Bluetooth
+    fun wayTitle(kind: DeviceKind) = say("${name(kind)}：怎么连？", "${name(kind)}: cable or Bluetooth?")
+    val WAY_BODY get() = say(
+        "USB 线最快，开机画面里也能用。蓝牙不用线，平板、电视和别的手机也能连。",
+        "The cable is fastest and works in the start-up screens too. Bluetooth takes no cable and also reaches tablets, TVs and other phones.",
+    )
+    val WAY_USB get() = say("USB 线", "USB cable")
+    val WAY_BLUETOOTH get() = say("蓝牙", "Bluetooth")
+    val OVER_BLUETOOTH get() = say("走蓝牙", "Over Bluetooth")
+    val BT_FREE_TITLE get() = say("没有 root 也能用", "No root needed")
+    val BT_FREE_BODY get() = say(
+        "这几样走蓝牙就行，电脑、平板、电视和别的手机都能连。",
+        "These work over Bluetooth, with computers, tablets, TVs and other phones.",
+    )
+    val BT_PERMISSION_TITLE get() = say("需要蓝牙权限", "Bluetooth permission")
+    val BT_PERMISSION_BODY get() = say(
+        "系统把它叫“附近的设备”。PlugAs 只用它让别的设备找到这部手机，不会搜索周围，也不会用来定位。",
+        "Android calls it “Nearby devices”. PlugAs only uses it to be found by other devices. It never searches around you or looks up where you are.",
+    )
+    fun radio(r: Radio) = when (r) {
+        Radio.UNKNOWN -> say("蓝牙键鼠：还没检查", "Bluetooth keyboard: not checked yet")
+        Radio.NONE -> say("这台设备没有蓝牙", "This device has no Bluetooth")
+        Radio.OFF -> say("蓝牙键鼠：蓝牙没开，打开后才能检查", "Bluetooth keyboard: Bluetooth is off, so there is no telling")
+        Radio.CLOSED -> say("蓝牙键鼠：厂商没有开放", "Bluetooth keyboard: left out by the maker")
+        Radio.OPEN -> say("蓝牙键鼠：这台手机开放了，不用 root", "Bluetooth keyboard: possible here, without root")
+    }
+    val CONNECTING_BLUETOOTH get() = say("正在打开蓝牙键鼠", "Getting Bluetooth ready")
+    val CLOSING_BLUETOOTH get() = say("正在断开蓝牙", "Disconnecting Bluetooth")
+    val BT_WAITING get() = say("还没连上，选一台设备", "Not connected. Pick a device")
+    val BT_CALLING get() = say("正在连接", "Connecting")
+    fun connected(name: String) = say("已连上 $name", "Connected to $name")
+    val BT_STALLED get() = say("对方没有收到，刚才的输入已经丢弃。", "The other end isn't listening. The last input was dropped.")
+    val CONNECT get() = say("连接", "Connect")
+    val DISCONNECT get() = say("断开", "Disconnect")
+    val HOSTS_KNOWN get() = say("配过对的设备", "Paired devices")
+    val HOSTS_NONE get() = say("还没有配过对的电脑、平板或电视。", "No computer, tablet or TV is paired yet.")
+    val HOST_NEW get() = say("连一台新设备", "Connect a new device")
+    fun hostSteps(phone: String) = listOf(
+        say("点下面的按钮，让别人在 2 分钟内能找到这部手机。", "Tap the button below, so that others can find this phone for 2 minutes."),
+        if (phone.isEmpty()) say("在对方的蓝牙设置里找到这部手机，点它。", "Find this phone in the other device's Bluetooth settings and tap it.")
+        else say("在对方的蓝牙设置里点“$phone”。", "Tap “$phone” in the other device's Bluetooth settings."),
+        say("两边的数字一样，再点配对。", "If both show the same number, agree to pair."),
+    )
+    val HOST_FIND_ME get() = say("让别人找到这部手机", "Let others find this phone")
+    val HOST_AGAIN get() = say(
+        "以前就配过对、却当不了键盘？两边都删掉这条配对，回到这里重新配一次。",
+        "Paired before, but it isn't a keyboard there? Remove the pairing on both sides, then pair again from here.",
+    )
+    fun host(type: Host.Type) = when (type) {
+        Host.Type.COMPUTER -> say("电脑", "Computer")
+        Host.Type.PHONE -> say("手机或平板", "Phone or tablet")
+        Host.Type.SCREEN -> say("电视或音视频设备", "TV or the like")
+        Host.Type.OTHER -> say("其他设备", "Other device")
+    }
 
     // Before plugging in
     val WARN_TITLE get() = say("插上之前", "Before you plug in")
@@ -222,8 +281,10 @@ object Texts {
     val REPORTED_BAD get() = say("你反馈过有问题", "You reported a problem")
 
     // Notification
-    val NOTIFICATION_CHANNEL get() = say("USB 模拟中", "Phone is a USB device")
+    val NOTIFICATION_CHANNEL get() = say("正在当别的设备", "Phone is another device")
     val NOTIFICATION_TITLE get() = say("手机正在当别的 USB 设备", "The phone is another USB device")
+    val NOTIFICATION_BLUETOOTH_TITLE get() = say("手机正在当蓝牙键鼠", "The phone is a Bluetooth device")
+    val NOTIFICATION_BLUETOOTH_TEXT get() = say("用完点“断开”，手机就不再是键盘和鼠标。", "Tap Disconnect when you're done.")
     val NOTIFICATION_TEXT get() = say(
         "用完点“断开并恢复”，USB 调试和传文件就会回来。", "Tap Unplug to get USB debugging and file transfer back.",
     )
@@ -371,30 +432,32 @@ object Texts {
     // About, for people who found the app on their phone and wonder what it is
     val TAGLINE get() = say("让手机插上电脑，就变成键盘、鼠标、U 盘和更多设备。", "Connect your phone and it becomes a keyboard, a mouse, a USB drive and more.")
     val INTRO get() = say(
-        "电脑缺什么，手机就当什么。插根数据线就行，电脑上不用装任何东西。",
-        "Whatever the computer is missing, the phone can be. All it takes is a cable, with nothing to install on the computer.",
+        "电脑缺什么，手机就当什么。插根数据线，或者用蓝牙，电脑上不用装任何东西。",
+        "Whatever the computer is missing, the phone can be. It takes a cable or Bluetooth, and nothing to install on the computer.",
     )
     val WHY_ROOT get() = say(
-        "为什么要 root：手机插在电脑上是什么设备，由安卓系统决定，普通 App 改不了。PlugAs 只用 root 做这件事，断开或重启就恢复原样。",
-        "Why root: Android decides what the phone is on USB, and normal apps can't change it. PlugAs uses root for that only. Unplugging or a restart undoes it.",
+        "为什么要 root：手机插在电脑上是什么设备，由安卓系统决定，普通 App 改不了。PlugAs 只用 root 做这件事，断开或重启就恢复原样。走蓝牙不需要 root。",
+        "Why root: Android decides what the phone is on USB, and normal apps can't change it. PlugAs uses root for that only. Unplugging or a restart undoes it. Bluetooth needs no root.",
     )
     val ABOUT_USES get() = say("能帮你做什么", "What it is good for")
     val ABOUT_USE_LIST get() = listOf(
         DeviceKind.KEYBOARD to say("键盘坏了，或者躺着操控电脑", "The keyboard broke, or the sofa is more comfortable"),
         DeviceKind.DISK to say("手边没有 U 盘，也能给电脑装系统", "Install a system without a USB stick at hand"),
         DeviceKind.SCANNER to say("盘点、记快递，扫到就进表格", "Stock and parcels go straight into a table"),
+        DeviceKind.MOUSE to say("遥控器找不到了，手机走蓝牙操控电视", "The remote is gone: steer the TV over Bluetooth"),
         DeviceKind.GAMEPAD to say("朋友来了，手机就是第二个手柄", "A second gamepad when a friend drops by"),
     )
     val ABOUT_HOW get() = say("怎么用", "How to use it")
     val ABOUT_STEPS get() = listOf(
         say("用数据线把手机连到电脑，线要能传数据，不能只会充电。", "Connect the phone to the computer with a cable that carries data, not only power."),
         say("在首页选一样，点“插上”。第一次会先试 30 秒，好用就点“$TRIAL_KEEP”。", "Pick something on the start screen and plug it in. The first time is a 30-second trial: tap “$TRIAL_KEEP” if it works."),
+        say("键盘、鼠标、手柄和扫码枪也能走蓝牙：选“$WAY_BLUETOOTH”，再挑要连的设备。", "Keyboard, mouse, gamepad and scanner also work over Bluetooth: pick “$WAY_BLUETOOTH”, then the device."),
         say("用完点“$UNPLUG”，手机就回到平常的样子。", "Tap “$UNPLUG” when you're done, and the phone is just a phone again."),
     )
     val ABOUT_SAFE get() = say("放心用", "Good to know")
     val ABOUT_SAFE_BODY get() = say(
-        "没有联网权限，不会自己往外发任何东西。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
-        "No internet permission, so nothing is sent by itself. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
+        "没有联网权限，不会自己往外发任何东西；蓝牙不搜索周围，配对要两边都同意。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
+        "No internet permission, so nothing is sent by itself. Bluetooth never searches around you, and both sides agree to pair. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
     )
     val ABOUT_LINKS get() = say("联系和参与", "Contact")
     val LINK_REPO get() = say("GitHub 仓库", "GitHub repository")
@@ -503,6 +566,14 @@ object Texts {
             "USB 没有完全恢复。先拔掉数据线再点一次恢复，还不行就重启手机，重启一定会恢复。",
             "USB isn't fully back. Pull the cable and restore again. If that fails, a restart always brings it back.",
         )
+        PlugError.BLUETOOTH_OFF -> say("蓝牙没有打开。", "Bluetooth is off.")
+        PlugError.BLUETOOTH_DENIED -> say("没有蓝牙权限。请在系统设置里允许 PlugAs 使用“附近的设备”。", "Bluetooth isn't allowed. Let PlugAs use “Nearby devices” in the settings.")
+        PlugError.BLUETOOTH_CLOSED -> say("这台手机没有开放蓝牙键鼠功能，是厂商去掉的。可以改用 USB 线。", "The maker of this phone left out Bluetooth keyboards. Use the USB cable instead.")
+        PlugError.BLUETOOTH_BUSY -> say(
+            "蓝牙键鼠功能被占用了。同时只能有一个 App 用它，先关掉别的键鼠 App，再把蓝牙关开一次。",
+            "Something else is using this. Only one app at a time can be a Bluetooth keyboard. Close the others, then turn Bluetooth off and on.",
+        )
+        PlugError.BLUETOOTH_LOST -> say("蓝牙断了：蓝牙被关掉，或者别的 App 接手了。", "Bluetooth ended: it was turned off, or another app took over.")
         PlugError.NO_SPACE -> say("手机空间不够。新建镜像后至少要剩 1 GB。", "Not enough space. 1 GB has to stay free.")
         PlugError.INTERNAL -> say("出错了。USB 会自动恢复，如果没有，请重启手机。", "Something went wrong. USB comes back by itself; if not, restart the phone.")
     }

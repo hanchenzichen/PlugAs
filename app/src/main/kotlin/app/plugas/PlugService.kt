@@ -16,7 +16,8 @@ import app.plugas.ui.Texts
 
 /**
  * Keeps the app alive while the phone poses as something else, and always offers the way back. If
- * Android ends the app all the same, the root helper notices and restores USB by itself.
+ * Android ends the app all the same, the root helper notices and restores USB by itself, and Android
+ * itself ends Bluetooth.
  */
 class PlugService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -43,13 +44,15 @@ class PlugService : Service() {
         val unplug = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_UNPLUG), PendingIntent.FLAG_IMMUTABLE,
         )
+        val wireless = Engine.way == Way.BLUETOOTH
+        val sign = if (wireless) R.drawable.ic_bluetooth else R.drawable.ic_usb
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_usb)
-            .setContentTitle(Texts.NOTIFICATION_TITLE)
-            .setContentText(Texts.NOTIFICATION_TEXT)
+            .setSmallIcon(sign)
+            .setContentTitle(if (wireless) Texts.NOTIFICATION_BLUETOOTH_TITLE else Texts.NOTIFICATION_TITLE)
+            .setContentText(if (wireless) Texts.NOTIFICATION_BLUETOOTH_TEXT else Texts.NOTIFICATION_TEXT)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_usb), Texts.UNPLUG, unplug).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, sign), if (wireless) Texts.DISCONNECT else Texts.UNPLUG, unplug).build())
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

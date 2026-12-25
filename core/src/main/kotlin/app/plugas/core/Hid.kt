@@ -5,11 +5,15 @@ package app.plugas.core
 object HidDescriptors {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
 
-    /** Boot-protocol keyboard, 8-byte report without a report ID, so BIOS setup screens accept it. */
-    val KEYBOARD = bytes(
+    /** A number for the reports, or nothing where a function has only one kind of report. */
+    private fun number(id: Int) = if (id == 0) ByteArray(0) else bytes(0x85, id)
+
+    /** Boot-protocol keyboard, 8-byte report. */
+    fun keyboard(id: Int) = bytes(
         0x05, 0x01, // Usage Page (Generic Desktop)
         0x09, 0x06, // Usage (Keyboard)
         0xA1, 0x01, // Collection (Application)
+    ) + number(id) + bytes(
         0x05, 0x07, //   Usage Page (Keyboard)
         0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
         0x75, 0x01, 0x95, 0x08, 0x81, 0x02, // 8 modifier bits
@@ -23,14 +27,17 @@ object HidDescriptors {
         0xC0
     )
 
+    /** Without a report ID, so that BIOS setup screens accept it. */
+    val KEYBOARD = keyboard(0)
+
     const val POINTER_ID_MOUSE = 1
     const val POINTER_ID_CONSUMER = 2
     const val POINTER_REPORT_LENGTH = 6
 
-    /** Relative mouse (report 1) and media keys (report 2) in one function, to save HID slots. */
-    val POINTER = bytes(
+    /** Relative mouse and media keys. */
+    fun pointer(mouse: Int, consumer: Int) = bytes(
         0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, // Mouse, Application
-        0x85, POINTER_ID_MOUSE,
+        0x85, mouse,
         0x09, 0x01, 0xA1, 0x00, //   Pointer, Physical
         0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01,
         0x75, 0x01, 0x95, 0x05, 0x81, 0x02, // 5 buttons
@@ -40,17 +47,21 @@ object HidDescriptors {
         0x05, 0x0C, 0x0A, 0x38, 0x02, 0x95, 0x01, 0x81, 0x06, // AC Pan (horizontal wheel)
         0xC0, 0xC0,
         0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, // Consumer Control, Application
-        0x85, POINTER_ID_CONSUMER,
+        0x85, consumer,
         0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03,
         0x75, 0x10, 0x95, 0x01, 0x81, 0x00, // one 16-bit usage
         0xC0
     )
 
+    /** Both in one function, to save HID slots. */
+    val POINTER = pointer(POINTER_ID_MOUSE, POINTER_ID_CONSUMER)
+
     const val GAMEPAD_REPORT_LENGTH = 7
 
     /** 16 buttons, a hat switch and four 8-bit axes. */
-    val GAMEPAD = bytes(
+    fun gamepad(id: Int) = bytes(
         0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, // Game Pad, Application
+    ) + number(id) + bytes(
         0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01,
         0x75, 0x01, 0x95, 0x10, 0x81, 0x02, // 16 buttons
         0x05, 0x01, 0x09, 0x39, 0x15, 0x01, 0x25, 0x08,
@@ -62,6 +73,8 @@ object HidDescriptors {
         0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02, // X, Y, Z, Rz
         0xC0
     )
+
+    val GAMEPAD = gamepad(0)
 
     const val TOUCH_ID = 1
     const val TOUCH_ID_LIMIT = 2
