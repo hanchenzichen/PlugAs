@@ -79,8 +79,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
                 add(side, button(Texts.CHECK_TITLE, icon = R.drawable.ic_check_circle) { if (!Engine.isBusy) host.askCheck() }, 12)
             }
             add(side, row(
-                button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.show(ComboScreen(host)) }.at(weighted()),
-                button(Texts.RESULT, Kit.Look.PLAIN, R.drawable.ic_check_circle) { if (!Engine.isBusy) host.show(ResultScreen(host)) }.at(weighted()),
+                button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.open(ComboScreen(host)) }.at(weighted()),
+                button(Texts.RESULT, Kit.Look.PLAIN, R.drawable.ic_check_circle) { if (!Engine.isBusy) host.open(ResultScreen(host)) }.at(weighted()),
                 gap = 12,
             ), 12)
             // Whoever needs this is in a hurry, so it is not left to the diagnostics page alone.
@@ -97,8 +97,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         row(
             chip(R.drawable.ic_plug, Tone.CONTROL.fill, Tone.CONTROL.ink, 38, 34),
             text(Texts.APP, 27f, bold = true).at(weighted().apply { marginStart = dp(6) }).apply { isAccessibilityHeading = true },
-            iconButton(R.drawable.ic_info, Texts.ABOUT_TITLE, color.faint) { host.show(AboutScreen(host)) },
-            iconButton(R.drawable.ic_bug_report, Texts.DIAGNOSE, color.faint) { host.show(DiagnosticsScreen(host)) },
+            iconButton(R.drawable.ic_info, Texts.ABOUT_TITLE, color.faint) { host.open(AboutScreen(host)) },
+            iconButton(R.drawable.ic_bug_report, Texts.DIAGNOSE, color.faint) { host.open(DiagnosticsScreen(host)) },
             gap = 4,
         )
     }
@@ -201,7 +201,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     private fun visit(c: Category) {
         if (Engine.isBusy) return
-        if (!wide) return host.show(CategoryScreen(host, c))
+        if (!wide) return host.open(CategoryScreen(host, c))
         open = c
         refresh()
     }

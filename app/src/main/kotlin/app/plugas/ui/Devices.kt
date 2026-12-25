@@ -96,7 +96,7 @@ class Devices(private val host: MainActivity) {
             v.support == Support.NO -> host.message(Texts.cant(kind), Texts.cantBody(v.reason))
             kind.stage == Stage.PLANNED -> host.message(Texts.planned(kind), Texts.PLANNED_BODY)
             kind.stage == Stage.SYSTEM -> explainSystem(kind)
-            HomeScreen.needsImage(setOf(kind)) -> host.show(ImageScreen(host, setOf(kind)))
+            HomeScreen.needsImage(setOf(kind)) -> host.open(ImageScreen(host, setOf(kind)))
             else -> plug(kind, report)
         }
     }
@@ -161,7 +161,7 @@ class CategoryScreen(host: MainActivity, private val category: Category) : Scree
             background = shape(tone.fill)
             addView(icon(iconOf(category), tone.ink and 0x00FFFFFF or 0x30000000), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(16), dp(10)) })
             addView(column(
-                iconButton(R.drawable.ic_arrow_back, Texts.BACK, tone.ink) { host.show(HomeScreen(host)) },
+                iconButton(R.drawable.ic_arrow_back, Texts.BACK, tone.ink) { host.goBack() },
                 text(Texts.name(category), 32f, tone.ink, bold = true).apply { isAccessibilityHeading = true }.pad(12, 0),
                 gap = 4,
             ).pad(10, 10).apply { setPadding(dp(10), dp(8), dp(10), dp(18)) })
@@ -187,7 +187,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
         list.removeAllViews()
         val report = Engine.report ?: return host.show(HomeScreen(host))
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
-        add(header(Texts.RESULT) { host.show(HomeScreen(host)) }, 0)
+        add(header(Texts.RESULT) { host.goBack() }, 0)
 
         val all = DeviceKind.values().toList()
         val possible = all.filter { devices.verdict(it, report).support != Support.NO || devices.wireless(it) }
@@ -216,7 +216,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
             add(heading(title), 22)
             for (k in kinds) add(devices.row(k, report), 8)
         }
-        if (ready.isEmpty()) add(card(text(Texts.EMPTY_READY, 15f), button(Texts.DIAGNOSE) { host.show(DiagnosticsScreen(host)) }, gap = 12), 20)
+        if (ready.isEmpty()) add(card(text(Texts.EMPTY_READY, 15f), button(Texts.DIAGNOSE) { host.open(DiagnosticsScreen(host)) }, gap = 12), 20)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(4, 0), 12)
         add(row(icon(R.drawable.ic_bluetooth, color.faint, 20), text(Texts.radio(Engine.radio), 13f, color.faint).at(weighted()), gap = 8).pad(4, 0), 8)
         section(Texts.SECTION_READY, ready)
@@ -246,7 +246,7 @@ class ComboScreen(host: MainActivity) : Screen(host) {
         bottom.removeAllViews()
         val report = Engine.report ?: return host.show(HomeScreen(host))
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
-        add(header(Texts.COMBO) { host.show(HomeScreen(host)) }, 0)
+        add(header(Texts.COMBO) { host.goBack() }, 0)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(2, 0), 4)
         for (k in DeviceKind.builtIn.filter { devices.wired(it, report) }) {
             val on = k in chosen
@@ -267,7 +267,7 @@ class ComboScreen(host: MainActivity) : Screen(host) {
             button(Texts.PLUG, Kit.Look.MAIN, R.drawable.ic_cable) {
                 if (!check.blocked && !Engine.isBusy) {
                     val kinds = chosen.toSet()
-                    if (HomeScreen.needsImage(kinds)) host.show(ImageScreen(host, kinds)) else host.plug(PlugRequest(kinds))
+                    if (HomeScreen.needsImage(kinds)) host.open(ImageScreen(host, kinds)) else host.plug(PlugRequest(kinds))
                 }
             }.apply {
                 alpha = if (check.blocked) 0.4f else 1f

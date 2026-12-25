@@ -33,7 +33,7 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
     override val view: View = with(kit) {
         ScrollView(host).apply {
             addView(column(
-                header(Texts.DIAGNOSE) { host.show(HomeScreen(host)) },
+                header(Texts.DIAGNOSE) { host.goBack() },
                 card(
                     text(Texts.RECOVER_TITLE, 18f, bold = true),
                     text(Texts.RECOVER_BODY, 14f, color.faint),
@@ -68,6 +68,13 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
 
     private fun hideButton() {
         showButton.visibility = View.GONE
+    }
+
+    override fun onBack(): Boolean {
+        if (body.visibility != View.VISIBLE) return false
+        body.visibility = View.GONE
+        showButton.visibility = View.VISIBLE
+        return true
     }
 
     override fun refresh() {

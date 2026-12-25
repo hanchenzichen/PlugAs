@@ -15,7 +15,7 @@ class AboutScreen(host: MainActivity) : Screen(host) {
         ScrollView(host).apply {
             isVerticalScrollBarEnabled = false
             addView(column(
-                header(Texts.ABOUT_TITLE) { host.show(HomeScreen(host)) },
+                header(Texts.ABOUT_TITLE) { host.goBack() },
                 hero(),
                 heading(Texts.ABOUT_USES).at(matchWide().apply { topMargin = dp(8) }),
                 *Texts.ABOUT_USE_LIST.map { (kind, words) ->

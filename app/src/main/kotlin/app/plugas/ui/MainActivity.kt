@@ -56,6 +56,9 @@ abstract class Screen(val host: MainActivity) {
     /** The phone was turned or the window got another size. */
     open fun onResize() = refresh()
     open fun onLeave() {}
+
+    /** Closes what is open inside this screen. False if there is nothing, and then the screen itself goes. */
+    open fun onBack(): Boolean = false
 }
 
 class MainActivity : Activity() {
@@ -75,6 +78,12 @@ class MainActivity : Activity() {
     private var screen: Screen? = null
     private val observer: () -> Unit = { onEngineChanged() }
     private var dialog: Dialog? = null
+
+    /** The question whether to unplug, which has no point any more once nothing is plugged in. */
+    private var leaving: Dialog? = null
+
+    /** The screens that led to this one, for going back one by one. Empty on the start screen and while something is plugged in. */
+    private val trail = ArrayDeque<Screen>()
     private var unfolding: View? = null
     private var touchX = 0f
     private var touchY = 0f
@@ -110,6 +119,23 @@ class MainActivity : Activity() {
             Texts.EJECT_TITLE, Texts.EJECT_BODY, null,
             Choice(Texts.EJECT_DONE) { Engine.unplug() }, Choice(Texts.CANCEL),
         )
+        leaving = dialog
+    }
+
+    /** Asked when going back from a device in use. Going back once more means to stay. */
+    private fun askLeave(from: ControlScreen) {
+        from.letGo()
+        val drive = Engine.isWritableDisk
+        val body = when {
+            drive -> Texts.LEAVE_DRIVE
+            Engine.way == Way.BLUETOOTH -> Texts.LEAVE_AIR
+            else -> Texts.LEAVE_BODY
+        }
+        ask(
+            Texts.leaveTitle(Engine.current?.kinds.orEmpty()), body, null,
+            Choice(if (drive) Texts.EJECT_LEAVE else Texts.LEAVE) { Engine.unplug() }, Choice(Texts.STAY),
+        )
+        leaving = dialog
     }
 
     override fun onStart() {
@@ -140,15 +166,36 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 
-    private fun goBack() {
-        when (screen) {
-            // Going back must not pull the plug by accident; the app just steps aside.
-            is HomeScreen, is ControlScreen -> moveTaskToBack(true)
-            else -> show(HomeScreen(this))
+    /** One step back: what is open on this screen, then the screen before it, and from the start screen out of the app. */
+    fun goBack() {
+        val now = screen
+        when {
+            now == null || now is HomeScreen -> moveTaskToBack(true)
+            now.onBack() -> Unit
+            now is ControlScreen -> when {
+                Engine.phase != Phase.PLUGGED -> Unit
+                // Nobody is connected yet, so there is nothing to lose.
+                now.alone -> Engine.unplug()
+                else -> askLeave(now)
+            }
+            Engine.phase == Phase.PLUGGED -> show(ControlScreen(this))
+            else -> replace(trail.removeLastOrNull() ?: HomeScreen(this))
         }
     }
 
+    /** Goes one step further. [goBack] returns to the screen of now. */
+    fun open(next: Screen) {
+        screen?.let { trail.addLast(it) }
+        replace(next)
+    }
+
+    /** Starts anew from [next]: from there, back leads to the start screen. */
     fun show(next: Screen) {
+        trail.clear()
+        replace(next)
+    }
+
+    private fun replace(next: Screen) {
         screen?.onLeave()
         endUnfolding()
         currentFocus?.let {
@@ -311,6 +358,7 @@ class MainActivity : Activity() {
             store.way = Engine.way
             if (Engine.way == Way.BLUETOOTH && Engine.linkState == LinkState.CONNECTED) store.host = Engine.hostAddress
         }
+        if (Engine.phase != Phase.PLUGGED) leaving?.dismiss()
         when {
             Engine.phase == Phase.PLUGGED && screen !is ControlScreen && screen !is DiagnosticsScreen -> show(ControlScreen(this))
             Engine.phase == Phase.IDLE && screen is ControlScreen -> show(HomeScreen(this))

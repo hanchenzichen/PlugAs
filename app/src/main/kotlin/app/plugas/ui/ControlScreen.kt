@@ -44,7 +44,8 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         open(active)
     }
 
-    private val alone get() = wireless && Engine.linkState != LinkState.CONNECTED
+    /** Over Bluetooth, and nobody is connected yet. */
+    val alone get() = wireless && Engine.linkState != LinkState.CONNECTED
 
     private fun kitFor(kind: DeviceKind) = Kit(host, Palette.full(host.night, Tone.of(kind)))
 
@@ -169,6 +170,12 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         val left = Engine.trialEnd - SystemClock.elapsedRealtime()
         trialText.text = Texts.trial(maxOf(0, (left + 999) / 1000))
         if (left > 0) root.postDelayed(tick, 500)
+    }
+
+    /** Nothing stays pressed while a question covers the controls. A camera goes on. */
+    fun letGo() {
+        if (active != DeviceKind.SCANNER) panels[active]?.release()
+        Engine.letGo()
     }
 
     override fun onLeave() {

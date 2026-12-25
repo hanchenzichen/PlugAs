@@ -32,7 +32,7 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
         with(kit) {
             list.removeAllViews()
             fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
-            add(header(if (cdrom) Texts.PICK_CD else Texts.PICK_DISK) { host.show(HomeScreen(host)) }, 0)
+            add(header(if (cdrom) Texts.PICK_CD else Texts.PICK_DISK) { host.goBack() }, 0)
             val images = Engine.images
             if (images == null || creating || Engine.phase == Phase.PLUGGING) {
                 val what = if (creating) Texts.IMAGES_CREATING else if (images == null) Texts.IMAGES_LOADING else Texts.PLUGGING
