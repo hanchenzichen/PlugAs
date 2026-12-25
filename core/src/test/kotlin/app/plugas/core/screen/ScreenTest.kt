@@ -105,9 +105,9 @@ class ScreenTest {
         for (round in 0 until 50_000) { val p = ByteArray(random.nextInt(1500)).also { random.nextBytes(it) }; if (p.size > 1) { p[0] = 0x80.toByte(); p[1] = 33 }; r.packet(p, p.size) }
     }
 
-    private fun answers(text: String, best: ScreenMode = ScreenMode.FULL60): List<Rtsp> {
+    private fun answers(text: String, best: ScreenMode = ScreenMode.FULL60, upright: List<ScreenSize> = emptyList(), picked: (ScreenSize?) -> Unit = {}): List<Rtsp> {
         val out = ByteArrayOutputStream()
-        WfdSink(ByteArrayInputStream(text.replace("\n", "\r\n").toByteArray()), out, "My phone", best, 19000, object : WfdSink.Events { override fun onMode(mode: ScreenMode?) {}; override fun onPlaying() {} }).run()
+        WfdSink(ByteArrayInputStream(text.replace("\n", "\r\n").toByteArray()), out, "My phone", best, 19000, upright, object : WfdSink.Events { override fun onMode(size: ScreenSize?) = picked(size); override fun onPlaying() {} }).run()
         val i = ByteArrayInputStream(out.toByteArray()); return generateSequence { Rtsp.read(i) }.toList()
     }
 
@@ -124,6 +124,28 @@ class ScreenTest {
         assertNull(ScreenMode.chosen("00 00 02 10 00000102 00000000 00000000 00 0000 0000 00 none none")); assertNull(ScreenMode.chosen("")); assertNull(ScreenMode.chosen("none"))
     }
 
+    @Test fun uprightIsSaidOnlyIfWanted() {
+        val ask = "wfd_video_formats\nwfd_display_edid\n"; val q = "GET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 5\nContent-Length: ${ask.length + 2}\n\n$ask"
+        assertEquals("none", answers(q).single().lines["wfd_display_edid"])
+        val sizes = Edid.upright(2400, 1080); assertEquals(listOf(ScreenSize(864, 1920, 60), ScreenSize(1080, 1920, 60)), sizes)
+        val a = answers(q, upright = sizes).single(); assertTrue(a.lines["wfd_video_formats"]!!.startsWith("40 01 01 10 ")); val said = a.lines["wfd_display_edid"]!!
+        assertTrue(said, said.startsWith("0002 00FFFFFFFFFFFF00")); assertEquals(5 + 512, said.length)
+        // A screen as wide as high, or of no size at all, or one that is not that long
+        assertEquals(1, Edid.upright(0, 0).size); assertEquals(1, Edid.upright(1000, 1000).size); assertEquals(1, Edid.upright(1920, 1200).size); assertEquals(1, Edid.upright(9000, 100).size)
+        for (s in sizes) assertTrue((s.width + 15) / 16 * ((s.height + 15) / 16) <= 8704)
+        // What it picks counts only if it was on offer
+        fun picks(line: String, offer: List<ScreenSize> = sizes): List<ScreenSize?> { val l = ArrayList<ScreenSize?>(); answers("SET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 2\nContent-Length: ${line.length + line.count { it == '\n' }}\n\n$line", upright = offer) { l.add(it) }; return l }
+        val mode = "wfd_preferred_display_mode: 002F4B 0360 00A0 0030 0020 0780 0028 0003 0005 0000 00 08 02 10 00000000 00000000 00000000 00 0000 0000 00 none none\n"
+        assertEquals(listOf<ScreenSize?>(sizes[0]), picks(mode)); assertEquals(emptyList<ScreenSize?>(), picks(mode, emptyList())); assertEquals(emptyList<ScreenSize?>(), picks(mode.replace("0360", "4000")))
+        assertEquals(listOf<ScreenSize?>(ScreenMode.FULL30.size), picks("wfd_video_formats: 00 00 02 10 00000080 00000000 00000000 00 0000 0000 00 none none\n"))
+    }
+
+    /** Written for `edid-decode`, which knows the standard better than we do. */
+    @Test fun edidAddsUp() {
+        val e = Edid.of("PlugAs", Edid.upright(2400, 1080)); for (b in 0..1) assertEquals(0, (0 until 128).sumOf { e[b * 128 + it].toInt() } and 0xFF)
+        System.getProperty("edid.out")?.let { java.io.File(it).writeBytes(e) }
+    }
+
     @Test fun messagesHaveLimits() {
         for (bad in listOf("OPTIONS * RTSP/1.0\r\nContent-Length: 99999999\r\n\r\n", "OPTIONS * RTSP/1.0\r\nContent-Length: -1\r\n\r\n", "OPTIONS * RTSP/1.0\r\nContent-Length: x\r\n\r\n", "A".repeat(5000), "OPTIONS * RTSP/1.0\r\n" + "a: b\r\n".repeat(1).let { (0..70).joinToString("") { i -> "h$i: x\r\n" } } + "\r\n", "\r\n".repeat(100), "OPTIONS"))
             try { Rtsp.read(ByteArrayInputStream(bad.toByteArray())); fail(bad.take(40)) } catch (_: IOException) {}
@@ -133,7 +155,7 @@ class ScreenTest {
         val good = "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\nRequire: org.wfa.wfd1.0\r\n\r\nSET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\r\nCSeq: 4\r\nContent-Length: 27\r\n\r\nwfd_trigger_method: SETUP\r\nRTSP/1.0 200 OK\r\nCSeq: 2\r\nSession: 1;timeout=30\r\n\r\n".toByteArray()
         repeat(20_000) {
             val b = good.copyOf(random.nextInt(good.size + 1)); repeat(random.nextInt(8)) { if (b.isNotEmpty()) b[random.nextInt(b.size)] = random.nextInt(256).toByte() }
-            try { WfdSink(ByteArrayInputStream(b), ByteArrayOutputStream(), "x", ScreenMode.FULL60, 1, object : WfdSink.Events { override fun onMode(mode: ScreenMode?) {}; override fun onPlaying() {} }).run() } catch (_: IOException) {}
+            try { WfdSink(ByteArrayInputStream(b), ByteArrayOutputStream(), "x", ScreenMode.FULL60, 1, Edid.upright(2400, 1080), object : WfdSink.Events { override fun onMode(size: ScreenSize?) {}; override fun onPlaying() {} }).run() } catch (_: IOException) {}
         }
     }
 
@@ -141,8 +163,8 @@ class ScreenTest {
 
     @Test(timeout = 30_000) fun aSessionPutsBlocksTogetherHoweverTheyAreCut() {
         val ends = java.util.concurrent.LinkedBlockingQueue<String>(); val pictures = java.util.concurrent.LinkedBlockingQueue<ByteArray>(); val sent = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
-        val s = ScreenSession("x", ScreenMode.FULL60, { sent.add(it) }, object : ScreenSession.Events {
-            override fun onPlaying() {}; override fun onMode(mode: ScreenMode?) {}; override fun onSound(data: ByteArray, micros: Long) {}
+        val s = ScreenSession("x", ScreenMode.FULL60, emptyList(), { sent.add(it) }, object : ScreenSession.Events {
+            override fun onPlaying() {}; override fun onMode(size: ScreenSize?) {}; override fun onSound(data: ByteArray, micros: Long) {}
             override fun onPicture(data: ByteArray, micros: Long, key: Boolean) { pictures.add(data) }; override fun onEnd(why: String) { ends.add(why) }
         })
         val p = nal(5, 20_000); var all = block('C', ByteArray(4)) + block('T', "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n".toByteArray())

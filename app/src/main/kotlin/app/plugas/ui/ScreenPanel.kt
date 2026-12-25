@@ -73,6 +73,17 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
                     gap = 12,
                 ).pad(16, 14).apply { background = shape(color.card, 24) }
             }.toTypedArray(),
+            row(
+                *listOf(false to R.drawable.ic_tv, true to R.drawable.ic_mobile).map { (tall, picture) ->
+                    val on = tall == host.store.screenUpright
+                    button(if (tall) Texts.SCREEN_TALL else Texts.SCREEN_WIDE, if (on) Kit.Look.MAIN else Kit.Look.SOFT, picture) {
+                        host.store.screenUpright = tall
+                        shown = null
+                        refresh()
+                    }.apply { isSelected = on }.at(weighted())
+                }.toTypedArray(),
+                gap = 10,
+            ),
             button(Texts.SCREEN_MODES, Kit.Look.PLAIN, R.drawable.ic_layers) { explainModes(host) },
             button(Texts.SCREEN_HELP, Kit.Look.PLAIN) {
                 host.ask(
@@ -91,7 +102,10 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
             text(Texts.SCREEN_GUEST_BODY, 15f, color.faint),
             row(
                 button(Texts.SCREEN_REFUSE, Kit.Look.SOFT) { Engine.answer(false) }.at(weighted()),
-                button(Texts.SCREEN_ALLOW, Kit.Look.MAIN) { Engine.answer(true) }.at(weighted()),
+                button(Texts.SCREEN_ALLOW, Kit.Look.MAIN) {
+                    Engine.screen?.upright = host.store.screenUpright
+                    Engine.answer(true)
+                }.at(weighted()),
                 gap = 12,
             ).at(matchWide().apply { topMargin = dp(10) }),
             gap = 10,
@@ -110,6 +124,7 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     private fun openPicture() {
         val player = Engine.screen?.player ?: return
         view.setBackgroundColor(Color.BLACK)
+        player.turn = pictureTurn
         val surface = SurfaceView(host).apply { contentDescription = Texts.SCREEN_TAP }
         picture = surface
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -132,6 +147,29 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         })
         view.addView(surface, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         view.post { fit() }
+    }
+
+    private val pictureTurn get() = if (host.store.screenUpright) host.store.screenTurn else 0
+
+    /** Holds the phone the other way, and the picture with it. */
+    fun stand(tall: Boolean) {
+        host.store.screenUpright = tall
+        Engine.screen?.player?.turn = pictureTurn
+        host.turn(!tall)
+        if (tall && !host.store.toldUpright) {
+            host.store.toldUpright = true
+            explainUpright(host)
+        }
+    }
+
+    /** For a picture that stands on its head, or lies on its side. */
+    fun turnPicture() {
+        host.store.screenTurn = when (host.store.screenTurn) {
+            90 -> 270
+            270 -> 0
+            else -> 90
+        }
+        Engine.screen?.player?.turn = pictureTurn
     }
 
     /** The next of the three ways to fill the screen. */
@@ -162,13 +200,14 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     }
 
     companion object {
+        fun explainUpright(host: MainActivity) = host.ask(Texts.SCREEN_UPRIGHT, Texts.SCREEN_UPRIGHT_BODY, null, Choice(Texts.CLOSE))
+
         /** The computer decides this, so it is a list to read and not one to tap. */
         fun explainModes(host: MainActivity) = with(host.kit) {
             host.ask(
                 Texts.SCREEN_MODES, Texts.SCREEN_MODES_BODY,
                 column(
                     *Texts.SCREEN_MODE_LIST.map { (name, what) -> column(text(name, 16f, bold = true), text(what, 14f, color.faint), gap = 1) }.toTypedArray(),
-                    text(Texts.SCREEN_UPRIGHT, 13f, color.faint),
                     gap = 12,
                 ),
                 Choice(Texts.CLOSE),

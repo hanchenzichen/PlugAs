@@ -14,13 +14,13 @@ import java.io.IOException
  * user has agreed, and never again after it was refused once.
  */
 enum class Room {
-    /** Nobody has agreed to a try yet. */
+    /** There is proof of room, and nobody has agreed to a try yet. */
     UNTRIED,
 
     /** It worked with the kernel that runs now. */
     OPEN,
 
-    /** The kernel is one of those that hold only one. Trying would make the phone restart. */
+    /** Nothing proves that there is room. Trying could make the phone restart, so it is not offered. */
     SINGLE,
 
     /** It was refused once. */
@@ -32,30 +32,27 @@ enum class Room {
 
 object Kernel {
     /**
-     * True if this kernel names every USB device "android0", false if it numbers them, null if it
-     * can't be told. Kernels list the names of their parts; the ones that number them have a counter.
+     * What proves that this kernel has room for a second gadget; empty if nothing does, and then none is
+     * ever tried, whatever the user says. The flaw came with Android's own addition to the kernel, which
+     * shows as the class "android_usb", and went when that began to count, with "gadget_index".
      */
-    fun holdsOne(symbols: File = File("/proc/kallsyms")): Boolean? {
-        var android = false
-        var data = false
+    fun roomForSecond(classes: File, release: String, symbols: File): String {
+        // Listed and not looked up: a folder that may not be opened would seem to be missing.
+        val names = classes.list().orEmpty()
+        if ("udc" in names && "android_usb" !in names) return "no android_usb"
+        COMMON.find(release)?.let { return "common kernel ${it.value.trim('-')}" }
         try {
             symbols.bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    // "0000000000000000 b gadget_index", or with a module's name behind it.
-                    val name = line.split(' ', '\t').getOrNull(2)?.substringBefore('.') ?: continue
-                    when (name) {
-                        "gadget_index" -> return false
-                        "android_work", "android_device_create" -> android = true
-                        // Next to the counter. Without it this kernel does not list what isn't a function.
-                        "gadget_subsys" -> data = true
-                    }
-                }
+                // "0000000000000000 b gadget_index", sometimes with more behind a dot or a dollar sign.
+                if (lines.any { it.split(' ', '\t').getOrNull(2)?.split('.', '$')?.first() == "gadget_index" }) return "gadget_index"
             }
         } catch (_: IOException) {
-            return null
         }
-        return if (!data) null else if (android) true else null
+        return ""
     }
+
+    /** Google's common kernels from Android 12 on. That they count was looked up in their source. */
+    private val COMMON = Regex("-android(1[2-9]|[2-9][0-9])-")
 
     /** Changes with every update of the system, after which everything has to be found out anew. */
     fun id(version: File = File("/proc/version")): String = Integer.toHexString(GadgetFs.read(version).hashCode())

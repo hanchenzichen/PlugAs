@@ -14,11 +14,21 @@ enum class ScreenMode(val bit: Int, val width: Int, val height: Int, val fps: In
     FULL60(8, 1920, 1080, 60),
     ;
 
+    val size get() = ScreenSize(width, height, fps)
+
     companion object {
         /** What the computer chose: exactly one bit is set in the first of the three lists. */
         fun chosen(formats: String): ScreenMode? {
             val list = formats.split(' ').getOrNull(4)?.toLongOrNull(16) ?: return null
             return values().firstOrNull { list == 1L shl it.bit }
+        }
+
+        /** Or a size that is in none of the lists, taken from what the screen said about itself. Only one of those counts. */
+        fun preferred(words: String, from: List<ScreenSize>): ScreenSize? {
+            val f = words.trim().split(' ')
+            val width = f.getOrNull(1)?.toIntOrNull(16) ?: return null
+            val height = f.getOrNull(5)?.toIntOrNull(16) ?: return null
+            return from.firstOrNull { it.width == width && it.height == height }
         }
     }
 }
@@ -35,10 +45,13 @@ class WfdSink(
     /** The best size that the phone can show. Smaller ones are offered as well. */
     private val best: ScreenMode,
     private val port: Int,
+    /** Upright sizes that the phone would like, best first. Nothing is said about them if there are none. */
+    private val upright: List<ScreenSize>,
     private val events: Events,
 ) {
     interface Events {
-        fun onMode(mode: ScreenMode?)
+        /** Null for a choice that was not on offer. */
+        fun onMode(size: ScreenSize?)
         fun onPlaying()
     }
 
@@ -71,7 +84,9 @@ class WfdSink(
             "GET_PARAMETER" -> reply(number, body = m.lines.keys.joinToString("") { "$it: ${able(it)}\r\n" })
             "SET_PARAMETER" -> {
                 val lines = m.lines
-                lines["wfd_video_formats"]?.let { events.onMode(ScreenMode.chosen(it)) }
+                val liked = lines["wfd_preferred_display_mode"]?.let { ScreenMode.preferred(it, upright) }
+                if (liked != null) events.onMode(liked)
+                else lines["wfd_video_formats"]?.let { events.onMode(ScreenMode.chosen(it)?.size) }
                 lines["wfd_presentation_URL"]?.let { url = it.substringBefore(' ') }
                 reply(number)
                 when (lines["wfd_trigger_method"]) {
@@ -119,8 +134,10 @@ class WfdSink(
             for (mode in ScreenMode.values()) if (mode.ordinal <= best.ordinal) sizes = sizes or (1L shl mode.bit)
             val rest = "%08X 00000000 00000000 00 0000 0000 00 none none".format(sizes)
             // Both kinds of H.264 that the standard knows, up to level 4.2.
-            "%02X 00 01 10 %s, 02 10 %s".format(best.bit shl 3, rest, rest)
+            // The second number says whether it may pick one of the sizes in the EDID instead.
+            "%02X %02X 01 10 %s, 02 10 %s".format(best.bit shl 3, if (upright.isEmpty()) 0 else 1, rest, rest)
         }
+        "wfd_display_edid" -> if (upright.isEmpty()) "none" else Edid.said(Edid.of("PlugAs", upright))
         // 48000 numbers a second for two ears, not packed.
         "wfd_audio_codecs" -> "LPCM 00000002 00"
         "wfd_client_rtp_ports" -> "RTP/AVP/UDP;unicast $port 0 mode=play"

@@ -41,8 +41,8 @@ object LabTest : HelperClient.Listener {
     override fun onClosed() {}
 
     lateinit var process: Process
-    fun start(away: Int = 600, programs: String = System.getProperty("lab.programs"), symbols: String = "/proc/kallsyms"): HelperClient {
-        process = ProcessBuilder("java", "-Dlab.away=$away", "-Dlab.symbols=$symbols", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
+    fun start(away: Int = 600, programs: String = System.getProperty("lab.programs"), symbols: String = "/proc/kallsyms", classes: String = "/sys/class"): HelperClient {
+        process = ProcessBuilder("java", "-Dlab.away=$away", "-Dlab.symbols=$symbols", "-Dlab.classes=$classes", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
             "app.plugas.lab.LabMainKt", state.path, media.path, programs).start()
         return HelperClient(process, this).also {
             it.connect(90); client = it

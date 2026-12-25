@@ -56,7 +56,7 @@ data class Host(val address: String, val name: String, val type: Type) {
  * never searches and never agrees to pair: the other end looks for the phone, and both people confirm.
  *
  * The virtual machine has no Bluetooth of Android's, so this needs real phones. On the first one, with
- * Android 13, registering was refused, and the reason is not known yet.
+ * Android 13, Android answered no and registered us all the same, see [register].
  */
 @SuppressLint("MissingPermission") // The activity asks first, and a refusal is caught in [guarded].
 class BluetoothLink(private val app: Context, private val events: Link.Events) : Link {
@@ -76,7 +76,8 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
 
     /** The other end asked for the simple language of a BIOS. */
     @Volatile private var simple = false
-    private var registered: CompletableFuture<Boolean>? = null
+    @Volatile private var registered: CompletableFuture<Boolean>? = null
+    @Volatile private var registering = false
     private var sender: Thread? = null
 
     val isOn: Boolean get() = adapter?.isEnabled == true
@@ -160,6 +161,7 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
     /** Android keeps a place that was asked for and not granted, so it is given back before the next try. */
     private fun register(s: BluetoothHidDevice, sdp: BluetoothHidDeviceAppSdpSettings) {
         val said = ArrayList<String>()
+        registering = true
         for (attempt in 1..REGISTER_TRIES) {
             if (attempt > 1) {
                 val back = s.unregisterApp()
@@ -168,12 +170,16 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
             }
             val ready = CompletableFuture<Boolean>()
             registered = ready
-            if (!s.registerApp(sdp, null, null, callbacks, callback)) said.add("$attempt: refused at once")
-            else if (within(ready, SERVICE_SECONDS, false)) {
-                if (attempt > 1) events.onLog("bluetooth: took $attempt tries, ${said.joinToString()}")
+            // Only the callback counts: a real phone answered no here and registered all the same.
+            val answer = s.registerApp(sdp, null, null, callbacks, callback)
+            if (within(ready, SERVICE_SECONDS, false)) {
+                if (!answer || attempt > 1) events.onLog("bluetooth: registered at try $attempt, answer $answer, $said")
+                registering = false
                 return
-            } else said.add("$attempt: no answer")
+            }
+            said.add("$attempt: answer $answer, never registered")
         }
+        registering = false
         throw PlugException(PlugError.BLUETOOTH_REFUSED, said.joinToString())
     }
 
@@ -264,8 +270,8 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
                 if (isRegistered) waiting.complete(true) else events.onLog("bluetooth: not registered")
                 return
             }
-            // Bluetooth was switched off, or another app took over.
-            if (!isRegistered && active) lost()
+            // Bluetooth was switched off, or another app took over. Between two tries it is our own giving back.
+            if (!isRegistered && active && !registering) lost()
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {

@@ -19,11 +19,11 @@ class Scanner(
     private val log: (String) -> Unit,
 ) {
     private val kernel by lazy { Kernel.id(paths.kernelVersion) }
-    private val holdsOne by lazy { Kernel.holdsOne(paths.symbols) }
+    private val proof by lazy { Kernel.roomForSecond(paths.classes, GadgetFs.read(paths.release), paths.symbols) }
 
     /** What is known without touching anything. */
     fun room(): Room = when {
-        holdsOne == true -> Room.SINGLE
+        proof.isEmpty() -> Room.SINGLE
         journal.isRefused(kernel) -> Room.REFUSED
         journal.restart().isNotEmpty() || GADGET in journal.crashedProbes() -> Room.RESTARTED
         journal.isOpen(kernel) -> Room.OPEN
@@ -51,7 +51,7 @@ class Scanner(
         val now = if (configFs) readGadgets() else emptyList()
         now.firstOrNull { it.name != GadgetController.NAME && it.controller.isNotEmpty() }?.let { journal.rememberController(it.controller) }
         return ScanReport(
-            kernel = GadgetFs.read(File("/proc/sys/kernel/osrelease")),
+            kernel = GadgetFs.read(paths.release),
             selinux = when (GadgetFs.read(File("/sys/fs/selinux/enforce"))) {
                 "1" -> "enforcing"
                 "0" -> "permissive"
@@ -68,12 +68,12 @@ class Scanner(
             room = room,
             restartFirst = room != Room.OPEN && journal.isPoisoned(),
             // Read only if there is something to explain.
-            lastWords = if (room == Room.RESTARTED || room == Room.SINGLE || room == Room.REFUSED) Kernel.keptWords(paths.lastWords) else "",
+            lastWords = if (Kernel.restartedByItself(restartReason())) Kernel.keptWords(paths.lastWords) else "",
             facts = linkedMapOf<String, String>().apply {
                 val reason = restartReason()
                 if (reason.isNotEmpty()) put("last restart", reason)
                 if (restarted.isNotEmpty()) put("restarted by itself after", restarted)
-                put("one gadget only", holdsOne?.toString() ?: "can't tell")
+                put("room for a second", proof.ifEmpty { "no proof, so never tried" })
                 journal.touches().takeIf { it.isNotEmpty() }?.let { put("usb touched", it.joinToString("") { l -> "\n  $l" }) }
             },
         )

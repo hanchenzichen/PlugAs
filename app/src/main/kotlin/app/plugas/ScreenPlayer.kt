@@ -11,6 +11,7 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.view.Surface
 import app.plugas.core.screen.ScreenMode
+import app.plugas.core.screen.ScreenSize
 import app.plugas.ui.SinceApi
 import java.util.ArrayDeque
 import kotlin.concurrent.thread
@@ -23,11 +24,27 @@ import kotlin.concurrent.thread
  */
 @SinceApi(33)
 class ScreenPlayer(private val log: (String) -> Unit) {
-    /** Width and height of the picture, on any thread. */
+    /** Width and height of the picture as it is shown, on any thread. */
     @Volatile var onSize: (Int, Int) -> Unit = { _, _ -> }
 
     /** What the computer picked. */
-    @Volatile var mode: ScreenMode? = null
+    @Volatile var mode: ScreenSize? = null
+
+    /**
+     * By how many degrees a wide picture is turned to the right before it is shown. A computer whose screen
+     * stands upright lays the picture on its side, as if somebody had turned the monitor. A picture that
+     * comes upright stays as it is.
+     */
+    var turn = 0
+        set(v) = synchronized(lock) {
+            if (field == v) return
+            field = v
+            // A decoder learns this only when it starts, and it can only start with a whole picture. The next one is asked for.
+            if (codec != null) endCodec()
+        }
+
+    /** What the running decoder does. */
+    @Volatile private var turned = 0
 
     /** The decoder failed again and again, so there is no use in going on. */
     @Volatile var broken = false
@@ -47,16 +64,16 @@ class ScreenPlayer(private val log: (String) -> Unit) {
     private var nanos = 0L
 
     /** The best size that this phone can show without falling behind. */
-    val best: ScreenMode by lazy { ScreenMode.values().lastOrNull { can(it) } ?: ScreenMode.VGA }
+    val best: ScreenMode by lazy { ScreenMode.values().lastOrNull { can(it.size) } ?: ScreenMode.VGA }
 
-    private fun can(m: ScreenMode) = try {
+    fun can(m: ScreenSize) = try {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c ->
             !c.isEncoder && TYPE in c.supportedTypes &&
                 c.getCapabilitiesForType(TYPE).videoCapabilities?.areSizeAndRateSupported(m.width, m.height, m.fps.toDouble()) == true
         }
     } catch (_: RuntimeException) {
         // Some phones answer nonsense. This size is one that all of them must know.
-        m == ScreenMode.HD30
+        m == ScreenMode.HD30.size
     }
 
     fun start() = synchronized(lock) {
@@ -142,10 +159,13 @@ class ScreenPlayer(private val log: (String) -> Unit) {
     }
 
     private fun begin(to: Surface): MediaCodec {
-        val m = mode ?: best
+        val m = mode ?: best.size
+        turned = if (m.upright) 0 else turn
+        val (long, short) = ScreenMode.FULL60.size.run { width to height }
         val format = MediaFormat.createVideoFormat(TYPE, m.width, m.height).apply {
-            setInteger(MediaFormat.KEY_MAX_WIDTH, ScreenMode.FULL60.width)
-            setInteger(MediaFormat.KEY_MAX_HEIGHT, ScreenMode.FULL60.height)
+            setInteger(MediaFormat.KEY_MAX_WIDTH, if (m.upright) short else long)
+            setInteger(MediaFormat.KEY_MAX_HEIGHT, if (m.upright) long else short)
+            if (turned != 0) setInteger(MediaFormat.KEY_ROTATION, turned)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, LARGEST)
             // At once, please.
             setInteger(MediaFormat.KEY_PRIORITY, 0)
@@ -160,7 +180,7 @@ class ScreenPlayer(private val log: (String) -> Unit) {
             throw e
         }
         codec = c
-        onSize(m.width, m.height)
+        tell(m.width, m.height)
         thread(name = "screen-show", isDaemon = true) { drain(c) }
         return c
     }
@@ -206,8 +226,10 @@ class ScreenPlayer(private val log: (String) -> Unit) {
         val cut = f.containsKey("crop-right") && f.containsKey("crop-bottom")
         val w = if (cut) f.getInteger("crop-right") - f.getInteger("crop-left", 0) + 1 else f.getInteger(MediaFormat.KEY_WIDTH)
         val h = if (cut) f.getInteger("crop-bottom") - f.getInteger("crop-top", 0) + 1 else f.getInteger(MediaFormat.KEY_HEIGHT)
-        if (w > 0 && h > 0) onSize(w, h)
+        if (w > 0 && h > 0) tell(w, h)
     }
+
+    private fun tell(w: Int, h: Int) = if (turned % 180 == 0) onSize(w, h) else onSize(h, w)
 
     private fun endCodec() {
         val c = codec ?: return

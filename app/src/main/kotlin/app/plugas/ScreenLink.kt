@@ -15,12 +15,14 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.view.WindowManager
 import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugError
 import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
-import app.plugas.core.screen.ScreenMode
+import app.plugas.core.screen.Edid
+import app.plugas.core.screen.ScreenSize
 import app.plugas.core.screen.ScreenSession
 import app.plugas.ui.SinceApi
 import java.security.SecureRandom
@@ -68,6 +70,9 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
     /** Waits to be found instead of having a network ready. Some computers find only one of the two. */
     @Volatile var searchable = false
         private set
+
+    /** The user holds the phone upright, so the next computer is told that this screen stands upright. */
+    @Volatile var upright = false
 
     /** The name under which the computer lists this phone. */
     @Volatile var phoneName = ""
@@ -134,7 +139,11 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
         events.onGuest(null)
         events.onState(Way.DIRECT, LinkState.NEGOTIATING)
         player.start()
-        val fresh = ScreenSession(phoneName.ifEmpty { "PlugAs" }, player.best, { usb.send(DeviceKind.SCREEN, it) }, SessionEvents())
+        val phone = app.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
+        // Only for an upright one is anything said that no computer has been seen to accept yet.
+        val wanted = if (!upright) emptyList() else Edid.upright(maxOf(phone.width(), phone.height()), minOf(phone.width(), phone.height())).filter { player.can(it) }
+        events.onLog("screen: offers up to ${player.best}, upright $wanted")
+        val fresh = ScreenSession(phoneName.ifEmpty { "PlugAs" }, player.best, wanted, { usb.send(DeviceKind.SCREEN, it) }, SessionEvents())
         session = fresh
         try {
             usb.joinScreen(who.network, who.address, who.port)
@@ -147,9 +156,9 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
     private inner class SessionEvents : ScreenSession.Events {
         override fun onPlaying() = events.onState(Way.DIRECT, LinkState.CONNECTED)
 
-        override fun onMode(mode: ScreenMode?) {
-            events.onLog("screen: the computer picked $mode")
-            player.mode = mode
+        override fun onMode(size: ScreenSize?) {
+            events.onLog("screen: the computer picked $size")
+            player.mode = size
         }
 
         override fun onPicture(data: ByteArray, micros: Long, key: Boolean) {

@@ -686,6 +686,21 @@ class Store(private val prefs: SharedPreferences) {
         get() = ScreenFit.values().firstOrNull { it.name == prefs.getString("screen-fit", "") } ?: ScreenFit.WHOLE
         set(v) = prefs.edit().putString("screen-fit", v.name).apply()
 
+    /** Whether the phone stands upright as a second screen. */
+    var screenUpright: Boolean
+        get() = prefs.getBoolean("screen-upright", false)
+        set(v) = prefs.edit().putBoolean("screen-upright", v).apply()
+
+    /** By how much the computer's picture is turned then: 90, 270 or not at all. */
+    var screenTurn: Int
+        get() = prefs.getInt("screen-turn", 90).takeIf { it == 270 || it == 0 } ?: 90
+        set(v) = prefs.edit().putInt("screen-turn", v).apply()
+
+    /** Whether the user has read what to change on the computer for that. */
+    var toldUpright: Boolean
+        get() = prefs.getBoolean("told-upright", false)
+        set(v) = prefs.edit().putBoolean("told-upright", v).apply()
+
     /** How the devices in [last] were connected. */
     var way: Way
         get() = Way.values().firstOrNull { it.name == prefs.getString("last-way", "") } ?: Way.USB

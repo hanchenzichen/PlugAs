@@ -78,7 +78,7 @@ Several can be plugged in together, up to four of the first five. The app is in 
 ## Why it is hard to lose your USB
 
 - Your phone's own USB setup (usually called g1) is only disconnected and connected again. Nothing inside it is changed.
-- Some older phones (Linux 4.19 or so) have room for one USB device only, and adding one makes them restart. PlugAs asks the kernel first and leaves such a phone alone. Where it can't tell, it asks you, and after one refusal it never tries again.
+- Some older phones (Linux 4.19 or so) have room for one USB device only, and adding one makes them restart. PlugAs touches USB only where the kernel proves that there is room for a second one, and asks you first. Without that proof it leaves USB alone, even if you agree, and after one refusal it never tries again.
 - A new device is built completely before the switch. If the switch fails, the app goes back.
 - The first use of each kind of device is a 30-second trial. Writable USB drives are the exception, because pulling one halfway through a write would damage files.
 - If the app exits, crashes or is killed, its helper gives USB back at once. If the helper is killed too, a watchdog takes over.

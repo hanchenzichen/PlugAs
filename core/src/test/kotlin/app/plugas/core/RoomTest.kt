@@ -16,16 +16,21 @@ class RoomTest {
 
     private fun symbols(vararg names: String) = File(dir, "symbols").apply { writeText(names.joinToString("\n") { "0000000000000000 t $it" } + "\n") }
 
-    @Test fun kernelsThatHoldOneGadgetAreRecognised() {
-        assertEquals(true, Kernel.holdsOne(symbols("schedule", "android_work", "gadget_subsys", "android_device")))
-        // Those that count them, also after the compiler gave the counter a longer name
-        assertEquals(false, Kernel.holdsOne(symbols("android_work", "gadget_subsys", "gadget_index")))
-        assertEquals(false, Kernel.holdsOne(symbols("android_work", "gadget_subsys", "gadget_index.llvm.123")))
-        // Nothing of Android's in it, only functions listed, or no list at all
-        assertEquals(null, Kernel.holdsOne(symbols("schedule", "gadget_subsys")))
-        assertEquals(null, Kernel.holdsOne(symbols("android_work", "schedule")))
-        assertEquals(null, Kernel.holdsOne(File(dir, "missing")))
-        assertEquals(null, Kernel.holdsOne(File(dir, "odd").apply { writeText("\n \nx\n0 t\n") }))
+    @Test fun onlyProofOpensTheWay() {
+        val phone = File(dir, "class").apply { File(this, "udc").mkdirs(); File(this, "android_usb").mkdirs() }
+        val plain = File(dir, "plain").apply { File(this, "udc").mkdirs() }
+        val missing = File(dir, "missing")
+        fun proof(classes: File, release: String, symbols: File) = Kernel.roomForSecond(classes, release, symbols)
+        // The phone that restarted, and whatever else can't be told
+        for (list in listOf(missing, symbols("android_work", "gadget_subsys"), symbols("schedule"), symbols("my_gadget_index", "gadget_index_x"), File(dir, "odd").apply { writeText("\n \nx\n0 t\n") })) {
+            assertEquals("", proof(phone, "4.19.191-g10f0e8e5985e", list))
+        }
+        for (r in listOf("", "5.4.210-qgki-g1234", "5.10.0-android11-9", "4.19.157-perf")) assertEquals(r, "", proof(phone, r, missing))
+        // A folder that can't be listed proves nothing, and neither does one without any USB controller.
+        assertEquals("", proof(missing, "6.1", missing)); assertEquals("", proof(dir.resolve("empty").apply { mkdirs() }, "6.1", missing))
+        for (n in listOf("gadget_index", "gadget_index.llvm.123", "gadget_index$8a1b")) assertEquals("gadget_index", proof(phone, "4.19.1", symbols("android_work", n)))
+        assertEquals("no android_usb", proof(plain, "4.4.1", missing))
+        for (r in listOf("5.10.43-android12-9-00005", "5.15.123-android13-8-o-g12", "6.6.30-android15-8-g1")) assertTrue(r, proof(phone, r, missing).startsWith("common kernel android"))
     }
 
     @Test fun aWantedRestartIsNoCrash() {

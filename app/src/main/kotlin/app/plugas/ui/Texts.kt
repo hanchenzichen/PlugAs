@@ -101,8 +101,8 @@ object Texts {
     fun cant(kind: DeviceKind) = say("${name(kind)}：用不了", "${name(kind)}: not possible")
     fun cantBody(r: Reason) = when (r) {
         Reason.USB_ONE_ONLY -> say(
-            "这台手机的系统只容得下它自己那一个 USB 设备。硬加一个会被拒绝，再插线手机还可能重启，所以 PlugAs 不碰这台手机的 USB。\n\n副屏和蓝牙不受影响。",
-            "This phone's system has room for one USB device only, its own. A second one is refused, and the phone may then restart when a cable goes in. So PlugAs leaves its USB alone.\n\nThe second screen and Bluetooth are not affected.",
+            "没法确认这台手机容得下第二个 USB 设备。容不下的手机硬加一个，再插线就会重启，所以 PlugAs 不碰它的 USB。\n\n副屏和蓝牙不受影响。",
+            "Nothing proves that this phone has room for a second USB device. Phones without room restart at the next cable once a second one was tried. So PlugAs leaves its USB alone.\n\nThe second screen and Bluetooth are not affected.",
         )
         Reason.USB_RESTARTED -> USB_RESTARTED_BODY
         Reason.OLD_ANDROID, Reason.NO_DIRECT, Reason.USB_UNTRIED -> say("${reason(r)}。", "${reason(r)}.")
@@ -421,9 +421,13 @@ object Texts {
         say("仅第二屏幕", "Second screen only") to say("只有手机亮，电脑屏幕关掉", "Only the phone, the computer's own screen is off"),
         say("仅电脑屏幕", "PC screen only") to say("手机上先不显示", "Nothing on the phone for now"),
     )
-    val SCREEN_UPRIGHT get() = say(
-        "想竖着用：在电脑的“显示设置”里选中这块屏，把方向改成“纵向”，手机竖着拿就行。这一条还没在真机上试过。",
-        "Upright: in the computer's display settings pick this screen and set its orientation to portrait, then hold the phone upright. Not tried on a real phone yet.",
+    val SCREEN_WIDE get() = say("横屏", "Sideways")
+    val SCREEN_TALL get() = say("竖屏", "Upright")
+    val SCREEN_TURN_PICTURE get() = say("转画面", "Turn the picture")
+    val SCREEN_UPRIGHT get() = say("画面横着？电脑上也要改一下", "Lying on its side? Change it on the computer too")
+    val SCREEN_UPRIGHT_BODY get() = say(
+        "电脑上打开 设置 > 系统 > 屏幕，选中手机这块屏，把“显示方向”改成“纵向”。\n\n画面倒了，就点“转画面”。这一条还没在真机上试过。",
+        "On the computer open Settings > System > Display, pick the phone's screen and set the display orientation to Portrait.\n\nUpside down? Tap “Turn the picture”. Not tried on a real phone yet.",
     )
     fun screenFit(f: ScreenFit) = when (f) {
         ScreenFit.WHOLE -> say("完整", "Whole")

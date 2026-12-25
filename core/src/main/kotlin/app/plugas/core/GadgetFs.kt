@@ -22,6 +22,8 @@ class Paths(
     /** The folder of the programs in the APK. */
     val programs: File = File("/nowhere"),
     val symbols: File = File("/proc/kallsyms"),
+    val classes: File = File("/sys/class"),
+    val release: File = File("/proc/sys/kernel/osrelease"),
     val kernelVersion: File = File("/proc/version"),
     val lastWords: List<File> = listOf(File("/sys/fs/pstore"), File("/proc/last_kmsg")),
     val networks: File = File("/sys/class/net"),

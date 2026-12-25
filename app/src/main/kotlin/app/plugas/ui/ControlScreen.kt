@@ -83,7 +83,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         if (direct) {
             host.fill(stage)
             // Only once: from then on it stays as the user turns it.
-            if (stage != staged) host.turn(if (stage) true else null)
+            if (stage != staged) host.turn(if (stage) !host.store.screenUpright else null)
             staged = stage
         }
         if (stage) return openStage(content)
@@ -125,20 +125,29 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         title.ellipsize = TextUtils.TruncateAt.END
         val turn = iconButton(R.drawable.ic_mobile_rotate, Texts.TURN) {
             val now = host.resources.configuration
-            host.turn(now.screenWidthDp <= now.screenHeightDp)
+            if (stage) screenPanel?.stand(!host.store.screenUpright)
+            else host.turn(now.screenWidthDp <= now.screenHeightDp)
         }
         val out = button(if (wireless || direct) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
         if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), *fit(), turn, out, gap = 8).pad(Kit.EDGE, 2)
-        else column(row(title.at(weighted()), *fit(), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
+        else if (stage && host.resources.configuration.screenWidthDp < 380) column(row(title.at(weighted()), out, gap = 4), state, row(android.widget.Space(host).at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
+        else if (stage) column(row(title.at(weighted()), out, gap = 4), row(state.at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
+        else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
     }
 
     /** Only over the second screen: how the picture fills this one, and what the computer shows on it. */
     private fun fit(): Array<View> = if (!stage) emptyArray() else arrayOf(
+        *if (!host.store.screenUpright) emptyArray() else arrayOf<View>(kit.iconButton(R.drawable.ic_rotate_right, Texts.SCREEN_TURN_PICTURE) {
+            screenPanel?.turnPicture()
+            showBar(true)
+        }),
         kit.iconButton(R.drawable.ic_aspect_ratio, Texts.TOUCH_SHAPE) {
-            (panels[active] as? ScreenPanel)?.nextFit()?.let { said(Texts.screenFitSaid(it)) }
+            screenPanel?.nextFit()?.let { said(Texts.screenFitSaid(it)) }
         },
         kit.iconButton(R.drawable.ic_layers, Texts.SCREEN_MODES) { ScreenPanel.explainModes(host) },
     )
+
+    private val screenPanel get() = panels[active] as? ScreenPanel
 
     /** Takes the place of the state for as long as the bar is there. */
     private fun said(words: String) {

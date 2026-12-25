@@ -62,9 +62,9 @@ object ScreenLab : HelperClient.Listener {
     private class Shown { var pictures = 0; var bytes = 0L; @Volatile var playing = false; val ends = LinkedBlockingQueue<String>(); lateinit var session: ScreenSession; val file = File(work, "shown.h264").outputStream().buffered() }
     private fun show(address: String = COMPUTER): Shown {
         val s = Shown()
-        s.session = ScreenSession("My phone", ScreenMode.FULL60, { c.send(DeviceKind.SCREEN, it) }, object : ScreenSession.Events {
+        s.session = ScreenSession("My phone", ScreenMode.FULL60, emptyList(), { c.send(DeviceKind.SCREEN, it) }, object : ScreenSession.Events {
             override fun onPlaying() { s.playing = true }
-            override fun onMode(mode: ScreenMode?) {}
+            override fun onMode(size: ScreenSize?) {}
             override fun onPicture(data: ByteArray, micros: Long, key: Boolean) { s.pictures++; s.bytes += data.size; s.file.write(data) }
             override fun onSound(data: ByteArray, micros: Long) {}
             override fun onEnd(why: String) { s.file.close(); s.ends.add(why) }

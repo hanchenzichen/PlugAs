@@ -16,7 +16,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
 
-- The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root; `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `ui/ScreenPanel.kt` the screen.
+- The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root; `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `core/screen/Edid.kt` what an upright screen says about itself (check it with `edid-decode -c`), `ui/ScreenPanel.kt` the screen.
 
 ## How it works
 The app starts `core/HelperMain` as root with `su -c ... app_process` from its own APK and talks to it over stdin and stdout.
@@ -33,7 +33,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
 9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
 
-15. Never create a gadget on a phone before `Scanner.room()` is OPEN or the user has agreed to a try, and never again after a refusal: kernels before Android counted its gadgets keep a broken pointer after a refusal and crash at the next cable. This happened on a real phone (Linux 4.19).
+15. Never create a gadget on a phone unless `Kernel.roomForSecond` proves that there is room and the user has agreed; can't tell means don't touch, and the user's yes doesn't replace the proof. Never again after a refusal: kernels before Android counted its gadgets keep a broken pointer after a refusal and crash at the next cable. This happened on a real phone (Linux 4.19), twice: 0.5.1 asked where it couldn't tell.
 
 10. The Bluetooth descriptor never changes for a paired device: the other end remembers it. A change means everyone has to pair again, so say so in the release notes.
 11. Never search for Bluetooth devices and never confirm a pairing. No Bluetooth address or name goes into the diagnostic report.
@@ -51,7 +51,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
 - Proven in the lab too (`LAB_PART=camera`, joined over usbip with `lab/vudc-video.patch`): pictures reach a Linux computer unchanged.
 - Proven with `lab/screen.sh`: the second screen from the root helper on, against a played computer in a network namespace. Not Windows.
-- Worked on one real phone (Android 13, Linux 4.19) with a Windows computer: the second screen, picture and sound, with `WfdGate` as root. Delay not measured. On the same phone Bluetooth registration was refused, reason unknown.
+- Worked on one real phone (Android 13, Linux 4.19) with a Windows computer: the second screen, picture and sound, with `WfdGate` as root. Delay not measured. On the same phone `registerApp` answers false and the "registered" callback comes later, so the answer is never trusted (0.5.2, not tried on the phone yet).
 - Proven in the lab too (`LAB_PART=room`, kernel with `lab/one-gadget.patch`): the crash of phones that hold one gadget, and that nothing of ours leads to it.
 - Tried only against a stand-in: `ui/Lens.kt`, the phone's camera itself.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, the settings pages for tethering and Android's own webcam.
