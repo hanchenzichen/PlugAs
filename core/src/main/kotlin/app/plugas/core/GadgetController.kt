@@ -261,7 +261,7 @@ class GadgetController(
         val strings = File(ours, "strings/$ENGLISH")
         GadgetFs.mkdir(strings)
         GadgetFs.write(File(strings, "manufacturer"), "PlugAs")
-        GadgetFs.write(File(strings, "product"), "PlugAs " + kinds.sorted().joinToString("+") { usbName(it) })
+        GadgetFs.write(File(strings, "product"), "PlugAs " + ordered(kinds).joinToString("+") { usbName(it) })
         // Deliberately not the phone's serial number.
         GadgetFs.write(File(strings, "serialnumber"), "PLUGAS%04X".format(revision(kinds)))
 
@@ -272,7 +272,7 @@ class GadgetController(
         GadgetFs.mkdir(configStrings)
         GadgetFs.write(File(configStrings, "configuration"), "PlugAs")
 
-        for (kind in kinds.sorted()) {
+        for (kind in ordered(kinds)) {
             val function = File(ours, "functions/${functionName(kind)}")
             GadgetFs.mkdir(function)
             configure(kind, function, request, image)
@@ -282,9 +282,8 @@ class GadgetController(
 
     private fun configure(kind: DeviceKind, dir: File, request: PlugRequest, image: File?) {
         when (kind) {
-            DeviceKind.KEYBOARD -> {
+            DeviceKind.KEYBOARD, DeviceKind.SCANNER ->
                 hid(dir, protocol = 1, subclass = 1, length = 8, HidDescriptors.KEYBOARD)
-            }
             DeviceKind.MOUSE ->
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.POINTER_REPORT_LENGTH, HidDescriptors.POINTER)
             DeviceKind.GAMEPAD ->
@@ -323,7 +322,7 @@ class GadgetController(
         for (kind in kinds) {
             val dir = File(ours, "functions/${functionName(kind)}")
             val node = when (kind) {
-                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN ->
+                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER ->
                     File(paths.dev, "hidg" + GadgetFs.read(File(dir, "dev")).substringAfter(':'))
                 DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + GadgetFs.read(File(dir, "port_num")))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
@@ -376,6 +375,7 @@ class GadgetController(
             DeviceKind.MOUSE -> "hid.mouse"
             DeviceKind.GAMEPAD -> "hid.gamepad"
             DeviceKind.TOUCHSCREEN -> "hid.touch"
+            DeviceKind.SCANNER -> "hid.scanner"
             DeviceKind.DISK, DeviceKind.CDROM -> "mass_storage.disk"
             DeviceKind.SERIAL -> "acm.serial"
             DeviceKind.MIDI -> "midi.midi"
@@ -387,12 +387,16 @@ class GadgetController(
             DeviceKind.MOUSE -> "Mouse"
             DeviceKind.GAMEPAD -> "Gamepad"
             DeviceKind.TOUCHSCREEN -> "Touch"
+            DeviceKind.SCANNER -> "Scanner"
             DeviceKind.DISK -> "Disk"
             DeviceKind.CDROM -> "CD-ROM"
             DeviceKind.SERIAL -> "Serial"
             DeviceKind.MIDI -> "MIDI"
             else -> kind.name
         }
+
+        /** Windows also remembers the order of the parts, so it has to stay when the app sorts them anew. */
+        private fun ordered(kinds: Set<DeviceKind>) = kinds.sortedBy { DeviceKind.pluggable.indexOf(it) }
 
         /** Stable for one combination and at most four decimal digits, as the field is BCD. */
         fun revision(kinds: Set<DeviceKind>): Int {

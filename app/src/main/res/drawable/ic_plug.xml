@@ -1,0 +1,4 @@
+<!-- Original PlugAs mark: a plug. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35,17 h0 a5,5 0 0 1 5,5 v14 a5,5 0 0 1 -5,5 h-0 a5,5 0 0 1 -5,-5 v-14 a5,5 0 0 1 5,-5 z M65,17 h0 a5,5 0 0 1 5,5 v14 a5,5 0 0 1 -5,5 h-0 a5,5 0 0 1 -5,-5 v-14 a5,5 0 0 1 5,-5 z M34,36 h32 a12,12 0 0 1 12,12 v4 a12,12 0 0 1 -12,12 h-32 a12,12 0 0 1 -12,-12 v-4 a12,12 0 0 1 12,-12 z M50,58 h0 a5,5 0 0 1 5,5 v15 a5,5 0 0 1 -5,5 h-0 a5,5 0 0 1 -5,-5 v-15 a5,5 0 0 1 5,-5 z" />
+</vector>

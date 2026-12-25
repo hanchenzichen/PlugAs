@@ -1,60 +1,66 @@
 # PlugAs
 
-Turn an Android phone into a keyboard, mouse, gamepad or USB drive. Just plug it in.
+**Connect your phone to a computer and it becomes a keyboard, a mouse, a USB drive and more.**
+
+Whatever the computer is missing, the phone can be. All it takes is a cable, with nothing to install on the computer. One tap later it is just a phone again.
 
 [简体中文](README.md)
 
-> **None of this code has been tested on a real phone yet.**
-> The core has only run against Linux kernels in a virtual machine, and the screens have only been drawn on a computer. Try it with a computer and files that don't matter first.
-> "Untested" disappears from the table below only when a person has confirmed that part on a real phone.
-
-PlugAs checks which USB devices your phone can be, then becomes one with a tap. The other side needs no software, and one more tap brings your phone's normal USB back. It is open source, with no ads, accounts, tracking or network permission. The app itself is in Simplified Chinese for now; English is planned.
-
 <p>
-<img src="docs/pictures/home.png" width="200" alt="Home screen listing the devices this phone can be">
-<img src="docs/pictures/trial.png" width="200" alt="Mouse, with the 30-second trial on first use">
-<img src="docs/pictures/keyboard.png" width="200" alt="Keyboard">
-<img src="docs/pictures/gamepad.png" width="200" alt="Gamepad">
+<img src="docs/pictures/en-home.png" width="200" alt="Start screen with a colour for each of six categories">
+<img src="docs/pictures/en-mouse.png" width="200" alt="Mouse and keyboard together">
+<img src="docs/pictures/en-result.png" width="200" alt="What this phone can be">
+<img src="docs/pictures/en-drive.png" width="200" alt="Choosing an image to be the USB drive">
 </p>
+<p><img src="docs/pictures/en-board.png" width="620" alt="Turned sideways it is a full computer keyboard"></p>
 
-These pictures were drawn on a computer with sample data. They are not screenshots from a phone.
+> **This is a test version: none of the code has been tested on a real phone yet.**
+> The core has only run against Linux kernels in a virtual machine, and the screens have only been drawn on a computer. That is where the pictures above come from, with sample data. Try it with a computer and files that don't matter first.
 
-## What it does
+## What it is good for
 
-The app reads what your phone's kernel supports and sorts every device into four groups: ready, built into Android, still being made, and not possible on this phone, with the reason. Tap one to plug it in, or pick several at once.
+- **A broken keyboard, or a comfortable sofa:** the phone is a keyboard and a touchpad. Turned sideways it is a full computer keyboard, and Fn with the space bar changes over to the mouse.
+- **No USB stick at hand:** install a system from an ISO or IMG on the phone, or make an empty drive and copy files.
+- **Counting stock, noting parcels:** scan a code and it is typed into the table on the computer.
+- **One gamepad short:** the phone is the second one.
+- **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
-| Device | In the app | Virtual machine | Real phone |
-| --- | --- | --- | --- |
-| Keyboard | Live typing, shortcuts, sending a whole text | Passed | Untested |
-| Mouse | Touchpad gestures, media keys, slides | Passed | Untested |
-| Gamepad | Two sticks, D-pad, 12 buttons | Passed | Untested |
-| USB drive | A new blank drive, or your own .img or .iso | Passed | Untested |
-| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | Passed | Untested |
-| Serial port | Text both ways | Passed | Untested |
-| MIDI | Multi-touch piano keys | Passed | Untested |
-| USB network, webcam | Takes you to Android's own feature | Not applicable | Untested |
-| Touchscreen, barcode scanner | Detection only, not usable in the app yet; the code underneath is written | Touchscreen passed, scanning tested with drawn pictures only | Untested |
-| Sound card, security key, card reader, printer | Detection only, not made yet | Partly detected | Untested |
+## Who it is for
 
-"Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows.
+People with a rooted phone. Android decides what a phone is on USB and normal apps can't change that, so root is a must. PlugAs uses it for this only, and unplugging or a restart undoes it.
 
-## What you need
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner.
 
-- Android 9 or later, rooted with Magisk, KernelSU or APatch
-- A kernel with ConfigFS USB gadgets
-- A USB cable that carries data
+## Getting started
 
-## Installing
+You need Android 9 or later, rooted with Magisk, KernelSU or APatch, and a cable that carries data. The kernel has to play along too; the app finds that out for you.
 
-There is no release yet, so you build it yourself as described below.
+1. **Install:** there is no release yet. Open the latest successful build on the [Actions](../../actions) page and download `plugas-debug-apk` at the bottom (GitHub asks you to sign in), or build it yourself as described below. These packages are signed differently every time, so uninstall the old one before you install a new one.
+2. **Look:** open the app and allow root. It tells you what this phone can be, and why not where it can't.
+3. **Check:** connect the computer and start the self-check. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
+4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Works, keep it”.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
-The safest order for the first time:
+## What it can be
 
-1. Open the app, allow root and look at what it found.
-2. Connect the phone to a computer and tap 开始体检 (start the self-check). It becomes a mouse for a moment, lets go, and checks that your phone's own USB comes back.
-3. If that passes, tap a device. The first time is a 30-second trial: your USB comes back by itself unless you tap 正常，继续用 (works, keep going).
+| Device | In the app | Virtual machine | Real phone |
+| --- | --- | --- | --- |
+| Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts | Passed | Untested |
+| Mouse | Touchpad gestures, a scroll lane, three buttons, media keys | Passed | Untested |
+| Touchscreen | Touch the computer's screen from the phone, up to five fingers | Passed | Untested |
+| Gamepad | Two sticks, D-pad, 12 buttons | Passed | Untested |
+| Scanner | QR codes, goods and parcel codes, through the camera | Typing passed; reading tested with drawn pictures only, the camera not at all | Untested |
+| USB drive | A new blank drive, or your own .img or .iso | Passed | Untested |
+| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | Passed | Untested |
+| MIDI | Multi-touch piano keys | Passed | Untested |
+| Serial port | Text both ways | Passed | Untested |
+| USB network, webcam | Takes you to Android's own feature | Not applicable | Untested |
+| Sound card, security key, card reader, printer | Detection only, not made yet | Partly detected | Untested |
+
+"Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
+
+Several can be plugged in together, up to four of the first five. The app is in English and Simplified Chinese and follows the phone's language.
 
 ## Why it is hard to lose your USB
 

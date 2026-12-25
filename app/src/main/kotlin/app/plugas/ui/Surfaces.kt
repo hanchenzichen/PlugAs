@@ -1,34 +1,109 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.TextView
 import app.plugas.core.GamepadState
+import app.plugas.core.HidDescriptors
 import app.plugas.core.Midi
 import app.plugas.core.MouseReport
+import app.plugas.core.TouchState
+import kotlin.collections.ArrayDeque
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Text drawn by hand grows with the phone's setting like any other. */
+private fun View.sp(size: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics)
+
+/** Motion is for three things only, and for none if the user turned animations off. */
+val motionAllowed: Boolean get() = ValueAnimator.areAnimatorsEnabled()
+
+/** A phone and a computer with a cable between them, which lights up once the computer has answered. */
+@SuppressLint("ViewConstructor")
+class CableView(context: Context, private val ink: Int, private val live: Int, private val idle: Int) : View(context) {
+    private var reach = 0f
+    private var animator: ValueAnimator? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    /** From dark to lit it runs along the cable; the way back needs no show. */
+    var lit = false
+        set(value) {
+            if (field == value) return
+            field = value
+            animator?.cancel()
+            if (value && isAttachedToWindow && motionAllowed) {
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 300
+                    addUpdateListener { reach = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            } else {
+                reach = if (value) 1f else 0f
+                invalidate()
+            }
+        }
+
+    override fun onDetachedFromWindow() {
+        animator?.end()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(c: Canvas) {
+        // Drawn on a field of 80 by 48.
+        val u = min(width / 80f, height / 48f)
+        c.save()
+        c.translate((width - 80 * u) / 2, (height - 48 * u) / 2)
+        c.scale(u, u)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = ink
+        c.drawRoundRect(2f, 2f, 26f, 46f, 6f, 6f, paint)
+        c.drawRoundRect(44f, 8f, 74f, 32f, 4f, 4f, paint)
+        c.drawLine(40f, 40f, 78f, 40f, paint)
+        paint.strokeWidth = 4f
+        paint.color = idle
+        c.drawLine(28f, 22f, 42f, 22f, paint)
+        if (reach > 0) {
+            paint.color = live
+            c.drawLine(28f, 22f, 28f + 14f * reach, 22f, paint)
+        }
+        c.restore()
+    }
+}
+
 /** A button that reports both press and release, unlike a normal click. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class HoldButton(context: Context, private val kit: Kit, label: String, private val onHold: (Boolean) -> Unit) : TextView(context) {
+class HoldButton(context: Context, kit: Kit, label: String, main: Boolean, private val onHold: (Boolean) -> Unit) : TextView(context) {
     init {
         text = label
         gravity = Gravity.CENTER
-        textSize = 15f
-        setTextColor(kit.color.onSoft)
-        background = kit.shape(kit.color.soft)
+        textSize = 17f
+        typeface = Typeface.create(Typeface.DEFAULT, 700, false)
+        setTextColor(if (main) kit.color.onAccent else kit.color.onSoft)
+        background = kit.shape(if (main) kit.color.accent else kit.color.soft)
+        // A screen reader can't hold, so its double tap is a whole click.
+        setOnClickListener {
+            hold(true)
+            hold(false)
+        }
         setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> hold(true)
@@ -39,14 +114,17 @@ class HoldButton(context: Context, private val kit: Kit, label: String, private 
     }
 
     private fun hold(down: Boolean) {
-        alpha = if (down) 0.6f else 1f
+        alpha = if (down) 0.75f else 1f
+        val size = if (down && motionAllowed) 0.96f else 1f
+        if (motionAllowed) animate().scaleX(size).scaleY(size).setDuration(80) else { scaleX = 1f; scaleY = 1f }
         onHold(down)
     }
 }
 
 /**
  * Touchpad gestures: one finger moves, a tap clicks, two fingers scroll, a two-finger tap is a right
- * click, and a tap followed by a drag holds the left button.
+ * click, and a tap followed by a drag holds the left button. The lane at the right edge is a wheel
+ * for one finger.
  */
 @SuppressLint("ViewConstructor")
 class TouchPad(context: Context, private val kit: Kit, private val send: (ByteArray) -> Unit) : View(context) {
@@ -64,15 +142,16 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
     private var downAt = 0L
     private var tappedAt = 0L
     private var dragging = false
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = kit.color.faint
-        textSize = kit.dp(14).toFloat()
-        textAlign = Paint.Align.CENTER
-    }
+    private var scrolling = false
+    private val lane get() = kit.dp(44).toFloat()
+
+    /** The last places of the finger, x and y in turn, newest first. */
+    private val trail = ArrayDeque<Float>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     init {
-        background = kit.shape(kit.color.card, 28)
-        contentDescription = "触控板"
+        background = kit.shape(kit.color.card, 36)
+        contentDescription = Texts.PAD + ". " + Texts.PAD_HINT + ". " + Texts.PAD_HINT_2
     }
 
     fun button(bit: Int, down: Boolean) {
@@ -85,23 +164,71 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
     fun release() {
         buttons = 0
         dragging = false
+        trail.clear()
+        invalidate()
         send(MouseReport.of(0))
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawText("单指移动，轻点是左键", width / 2f, height / 2f - kit.dp(12), paint)
-        canvas.drawText("双指滑动是滚轮，双指轻点是右键", width / 2f, height / 2f + kit.dp(12), paint)
+        paint.color = kit.color.faint
+        paint.textSize = sp(13f)
+        // Long lines in large type would run over the edge.
+        val widest = maxOf(paint.measureText(Texts.PAD_HINT), paint.measureText(Texts.PAD_HINT_2))
+        if (widest > (width - lane) * 0.9f) paint.textSize *= (width - lane) * 0.9f / widest
+        val line = paint.textSize * 1.6f
+        val middle = (width - lane) / 2
+        paint.style = Paint.Style.FILL
+        paint.alpha = if (scrolling) 90 else 40
+        val r = lane / 2 - kit.dp(8)
+        canvas.drawRoundRect(width - lane + kit.dp(4), kit.dp(28).toFloat(), width - kit.dp(12).toFloat(), height - kit.dp(28).toFloat(), r, r, paint)
+        paint.alpha = 255
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = kit.dp(2).toFloat()
+        val x = width - lane / 2 - kit.dp(4)
+        val a = kit.dp(5).toFloat()
+        for ((y, up) in listOf(kit.dp(46).toFloat() to -1, height - kit.dp(46).toFloat() to 1)) {
+            canvas.drawLine(x - a, y - a / 2 * up, x, y + a / 2 * up, paint)
+            canvas.drawLine(x, y + a / 2 * up, x + a, y - a / 2 * up, paint)
+        }
+        paint.style = Paint.Style.FILL
+        canvas.drawText(Texts.PAD_HINT, middle, height - kit.dp(18) - line, paint)
+        canvas.drawText(Texts.PAD_HINT_2, middle, height - kit.dp(18).toFloat(), paint)
+        val spots = trail.chunked(2)
+        for ((i, p) in spots.withIndex().reversed()) {
+            paint.color = kit.color.text
+            paint.alpha = if (i == 0) 40 else 150 - i * 20
+            canvas.drawCircle(p[0], p[1], kit.dp(if (i == 0) 44 else 9 - i).toFloat(), paint)
+            if (i > 0) continue
+            paint.alpha = 255
+            canvas.drawCircle(p[0], p[1], kit.dp(20).toFloat(), paint)
+        }
+        paint.alpha = 255
+    }
+
+    private fun follow(e: MotionEvent) {
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            trail.clear()
+        } else {
+            val far = trail.size < 2 || hypot(e.x - trail[0], e.y - trail[1]) > kit.dp(14)
+            if (!far) repeat(2) { trail.removeFirst() }
+            trail.addFirst(e.y)
+            trail.addFirst(e.x)
+            while (trail.size > TRAIL * 2) trail.removeLast()
+        }
+        invalidate()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        follow(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent.requestDisallowInterceptTouchEvent(true)
                 fingers = 1
                 travelled = 0f
                 downAt = e.eventTime
-                if (e.eventTime - tappedAt < TAP_MS) {
+                scrolling = e.x > width - lane
+                if (!scrolling && e.eventTime - tappedAt < TAP_MS) {
                     dragging = true
                     button(MouseReport.LEFT, true)
                 }
@@ -120,7 +247,7 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
                     dragging = false
                     button(MouseReport.LEFT, false)
                     // Two quick taps are a double click: the first was sent at once, this is the second.
-                } else if (tap) {
+                } else if (tap && !scrolling) {
                     click(if (fingers >= 2) MouseReport.RIGHT else MouseReport.LEFT)
                     tappedAt = if (fingers == 1) e.eventTime else 0
                 }
@@ -130,6 +257,7 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
                 button(MouseReport.LEFT, false)
             }
         }
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) scrolling = false
         return true
     }
 
@@ -166,9 +294,9 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
         // Small jitter must neither move the pointer nor spoil a tap.
         if (travelled < slop) return
         val density = resources.displayMetrics.density
-        if (e.pointerCount >= 2) {
+        if (e.pointerCount >= 2 || scrolling) {
             restWheel += dy / density / SCROLL_STEP
-            restPan -= dx / density / SCROLL_STEP
+            if (!scrolling) restPan -= dx / density / SCROLL_STEP
             val wheel = restWheel.toInt()
             val pan = restPan.toInt()
             restWheel -= wheel
@@ -191,6 +319,7 @@ class TouchPad(context: Context, private val kit: Kit, private val send: (ByteAr
     private companion object {
         const val TAP_MS = 220L
         const val SCROLL_STEP = 14f
+        const val TRAIL = 6
     }
 }
 
@@ -202,7 +331,7 @@ class GamepadView(context: Context, private val kit: Kit, private val send: (Byt
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val spots = listOf(
         Spot("A", 0), Spot("B", 1), Spot("X", 3), Spot("Y", 4), Spot("L1", 6), Spot("R1", 7),
-        Spot("L2", 8), Spot("R2", 9), Spot("选择", 10), Spot("开始", 11), Spot("L3", 13), Spot("R3", 14),
+        Spot("L2", 8), Spot("R2", 9), Spot(Texts.PAD_SELECT, 10), Spot(Texts.PAD_START, 11), Spot("L3", 13), Spot("R3", 14),
     )
     private val sticks = arrayOf(Spot("", -1), Spot("", -1))
     private val cross = Spot("", -1)
@@ -232,8 +361,8 @@ class GamepadView(context: Context, private val kit: Kit, private val send: (Byt
         put("X", face - u * 1.6f, row, 0.85f); put("B", face + u * 1.6f, row, 0.85f)
         cross.put(if (wide) u * 3f else u * 2.7f, row, 2.3f)
         val middle = if (wide) top + u else row + u * 3.2f
-        put("选择", w / 2f - u * 1.1f, middle, 0.8f)
-        put("开始", w / 2f + u * 1.1f, middle, 0.8f)
+        put(Texts.PAD_SELECT, w / 2f - u * 1.1f, middle, 0.8f)
+        put(Texts.PAD_START, w / 2f + u * 1.1f, middle, 0.8f)
         val low = if (wide) top + u * 6.6f else top + u * 11.6f
         sticks[0].put(if (wide) w / 2f - u * 3f else u * 2.7f, low, 2.1f)
         sticks[1].put(if (wide) w / 2f + u * 3f else right - u * 2.7f, low, 2.1f)
@@ -262,6 +391,8 @@ class GamepadView(context: Context, private val kit: Kit, private val send: (Byt
             c.drawCircle(s.x, s.y, s.r, paint)
             paint.color = if (down) ink.onAccent else ink.onSoft
             paint.textSize = s.r * if (s.label.length > 1) 0.62f else 0.9f
+            val room = s.r * 1.6f / paint.measureText(s.label)
+            if (room < 1) paint.textSize *= room
             c.drawText(s.label, s.x, s.y + paint.textSize * 0.35f, paint)
         }
     }
@@ -369,11 +500,11 @@ class PianoView(context: Context, private val kit: Kit, private val send: (ByteA
         val down = held.values.toSet()
         val r = kit.dp(8).toFloat()
         for (i in 0 until whiteCount) {
-            paint.color = if (noteOfWhite(i) in down) kit.color.accent else 0xFFFAFAFA.toInt()
+            paint.color = if (noteOfWhite(i) in down) PRESSED else 0xFFFAFAFA.toInt()
             c.drawRoundRect(RectF(i * w + gap / 2, -r, (i + 1) * w - gap / 2, height.toFloat()), r, r, paint)
         }
         for (i in 0 until whiteCount - 1) if (hasBlack(i)) {
-            paint.color = if (noteOfWhite(i) + 1 in down) kit.color.accent else 0xFF1B1B1B.toInt()
+            paint.color = if (noteOfWhite(i) + 1 in down) PRESSED else 0xFF1B1B1B.toInt()
             c.drawRoundRect(RectF((i + 0.68f) * w, -r, (i + 1.32f) * w, height * BLACK), r, r, paint)
         }
     }
@@ -419,5 +550,101 @@ class PianoView(context: Context, private val kit: Kit, private val send: (ByteA
 
     private companion object {
         const val BLACK = 0.6f
+
+        /** Stands out from white and black keys alike. */
+        const val PRESSED = 0xFFFFC61A.toInt()
+    }
+}
+
+/** Stands for the computer's screen: a finger here is a finger there. */
+@SuppressLint("ViewConstructor")
+class TouchSurface(context: Context, private val kit: Kit, private val send: (ByteArray) -> Unit) : View(context) {
+    /** Keeps the shape of a usual screen, so that a circle stays a circle. Otherwise all of it is used. */
+    var wide = true
+        set(value) {
+            field = value
+            release()
+            place(width, height)
+            invalidate()
+        }
+    private val area = RectF()
+    private var state = TouchState()
+    private val fingers = LinkedHashMap<Int, Pair<Float, Float>>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    init {
+        contentDescription = Texts.TOUCH_HINT
+    }
+
+    fun release() {
+        fingers.clear()
+        state = TouchState()
+        send(TouchState.RELEASE)
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = place(w, h)
+
+    private fun place(w: Int, h: Int) {
+        val high = if (wide) min(h.toFloat(), w * 9f / 16) else h.toFloat()
+        val broad = if (wide) high * 16 / 9 else w.toFloat()
+        area.set((w - broad) / 2, (h - high) / 2, (w + broad) / 2, (h + high) / 2)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = kit.dp(20).toFloat()
+        paint.color = kit.color.card
+        c.drawRoundRect(area, r, r, paint)
+        paint.color = kit.color.faint
+        paint.textSize = sp(14f)
+        val broad = paint.measureText(Texts.TOUCH_HINT)
+        if (broad > area.width() * 0.9f) paint.textSize *= area.width() * 0.9f / broad
+        c.drawText(Texts.TOUCH_HINT, area.centerX(), area.centerY(), paint)
+        for ((x, y) in fingers.values) {
+            paint.color = kit.color.text
+            paint.alpha = 50
+            c.drawCircle(x, y, kit.dp(40).toFloat(), paint)
+            paint.alpha = 255
+            c.drawCircle(x, y, kit.dp(16).toFloat(), paint)
+        }
+    }
+
+    private fun across(v: Float) = ((v - area.left) / area.width() * HidDescriptors.TOUCH_MAX).roundToInt()
+    private fun down(v: Float) = ((v - area.top) / area.height() * HidDescriptors.TOUCH_MAX).roundToInt()
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val at = e.actionIndex
+        val id = e.getPointerId(at)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+                val x = e.getX(at)
+                val y = e.getY(at)
+                // Beside the picture nothing is on the computer's screen either.
+                if (area.contains(x, y) && state.down(id, across(x), down(y))) {
+                    fingers[id] = x to y
+                    send(state.report(e.eventTime))
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until e.pointerCount) {
+                    val p = e.getPointerId(i)
+                    if (p !in fingers) continue
+                    val x = e.getX(i).coerceIn(area.left, area.right)
+                    val y = e.getY(i).coerceIn(area.top, area.bottom)
+                    fingers[p] = x to y
+                    state.move(p, across(x), down(y))
+                }
+                if (fingers.isNotEmpty()) send(state.report(e.eventTime))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                fingers.remove(id)
+                state.up(id, e.eventTime)?.let(send)
+            }
+            MotionEvent.ACTION_CANCEL -> release()
+        }
+        invalidate()
+        return true
     }
 }

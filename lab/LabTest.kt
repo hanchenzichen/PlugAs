@@ -205,6 +205,15 @@ object LabTest : HelperClient.Listener {
             ev.close(); c.unplug()
             c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD))); ready(); input(name)
         }
+        check("scanner: a code arrives as digits and Enter") {
+            c.unplug(); c.plug(PlugRequest(setOf(DeviceKind.SCANNER))); ready()
+            val ev = Events(input("PlugAs PlugAs Scanner")); Thread.sleep(300)
+            KeyboardReport.sequence(Layouts.US.layout.type("4006381333931\n").strokes).forEach { c.send(DeviceKind.SCANNER, it); Thread.sleep(25) }
+            val got = StringBuilder()
+            while (!got.endsWith("\n")) { val (_, code, v) = ev.next(1); if (v == 1) got.append(if (code == 28) "\n" else (code - 1) % 10) }
+            expect(got.toString() == "4006381333931\n") { got }; ev.close(); c.unplug()
+            c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD))); ready(); input(name)
+        }
         check("a computer that stops listening: no key hangs, unplugging works") {
             // Nothing on the computer has the gamepad open now, so the kernel doesn't ask for its reports.
             fun press(i: Int) = c.send(DeviceKind.GAMEPAD, GamepadState(buttons = 1 shl i % 8).report())

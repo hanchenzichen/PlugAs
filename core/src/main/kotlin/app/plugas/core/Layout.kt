@@ -30,6 +30,12 @@ class Layout internal constructor(name: String, rows: List<String>, windows: Str
         build(table, name)
     }
 
+    /** What is printed on the keys: usage to the character alone and the one with Shift. */
+    val faces: Map<Int, String> = KEYS.withIndex().mapNotNull { (i, usage) ->
+        val face = rows.take(2).map { it[i] }.filter { it != NONE }.joinToString("") { plain(it).toString() }
+        if (face.isEmpty()) null else usage to face
+    }.toMap()
+
     fun strokesFor(c: Char, target: Target = Target.ANY): List<KeyStroke>? = keys.getValue(target)[c]
 
     /** Everything this layout can type. */
@@ -78,6 +84,13 @@ class Layout internal constructor(name: String, rows: List<String>, windows: Str
          */
         private val SPACED = mapOf('\u0302' to '^', '\u0303' to '~', '\u0300' to '`')
         private val QUOTES = mapOf('\u0301' to '\'', '\u0308' to '"')
+
+        /** A waiting accent needs a letter to sit on, so keys show the sign that stands alone. */
+        private fun plain(c: Char) = ACCENTS[c] ?: c
+        private val ACCENTS = mapOf(
+            '\u0300' to '`', '\u0301' to '´', '\u0302' to '^', '\u0303' to '~', '\u0306' to '˘', '\u0307' to '˙', '\u0308' to '¨',
+            '\u030A' to '°', '\u030B' to '˝', '\u030C' to 'ˇ', '\u0327' to '¸', '\u0328' to '˛',
+        )
 
         /** Letters beyond western Europe that a waiting accent makes on these layouts. */
         private val MORE = mapOf(

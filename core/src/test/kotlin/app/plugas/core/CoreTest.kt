@@ -153,6 +153,47 @@ class CoreTest {
         }
     }
 
+    @Test fun keysStayDownUnderTheirFinger() {
+        val k = KeysDown()
+        assertArrayEquals(KeyboardReport.press(0, 4), k.press(4))
+        assertArrayEquals(KeyboardReport.press(0, 4, 5), k.press(5))
+        assertArrayEquals(KeyboardReport.press(0, 5), k.lift(4))
+        assertArrayEquals(KeyboardReport.RELEASE, k.lift(5))
+        for (u in 4..10) k.press(u)
+        assertArrayEquals(KeyboardReport.press(0, 4, 5, 6, 7, 8, 9), k.lift(99))
+        assertArrayEquals(KeyboardReport.press(0, 5, 6, 7, 8, 9, 10), k.lift(4))
+        assertArrayEquals(KeyboardReport.RELEASE, k.clear())
+    }
+
+    @Test fun aTappedModifierWaitsForOneKey() {
+        val k = KeysDown()
+        k.pressModifier(Mod.CTRL); k.liftModifier(Mod.CTRL)
+        assertEquals(Mod.CTRL, k.modifiers)
+        assertArrayEquals(KeyboardReport.press(Mod.CTRL, 6), k.press(6))
+        assertArrayEquals(KeyboardReport.RELEASE, k.lift(6))
+        // Held with another finger, it goes with that finger.
+        k.pressModifier(Mod.SHIFT); k.press(4); k.lift(4)
+        assertEquals(Mod.SHIFT, k.modifiers)
+        assertArrayEquals(KeyboardReport.RELEASE, k.liftModifier(Mod.SHIFT))
+        // Tapped twice, it is let go: this opens the start menu with the Windows key.
+        k.pressModifier(Mod.GUI); k.liftModifier(Mod.GUI); k.pressModifier(Mod.GUI)
+        assertArrayEquals(KeyboardReport.RELEASE, k.liftModifier(Mod.GUI))
+        // Two waiting ones go together.
+        k.pressModifier(Mod.CTRL); k.liftModifier(Mod.CTRL); k.pressModifier(Mod.ALT); k.liftModifier(Mod.ALT)
+        assertArrayEquals(KeyboardReport.press(Mod.CTRL or Mod.ALT, Key.DELETE), k.press(Key.DELETE))
+        assertArrayEquals(KeyboardReport.RELEASE, k.lift(Key.DELETE))
+    }
+
+    @Test fun keysShowWhatTheLayoutTypes() {
+        assertEquals("aA", Layouts.US.layout.faces[0x04])
+        assertEquals("1!", Layouts.US.layout.faces[0x1E])
+        assertEquals("qQ", Layouts.FRENCH.layout.faces[0x04])
+        assertEquals("^¨", Layouts.FRENCH.layout.faces[0x2F])
+        assertEquals("yY", Layouts.GERMAN.layout.faces[0x1D])
+        assertEquals(null, Layouts.US.layout.faces[0x64])
+        assertEquals("<>", Layouts.GERMAN.layout.faces[0x64])
+    }
+
     @Test fun reportsNameNoFiles() {
         val log = "BAD_IMAGE /data/media/0/我的/税单 2026.img is in use\nwrite /sdcard/DCIM/a.jpg\n/config/usb_gadget/g1/UDC: busy\n" +
             "/mnt/user/0/emulated/0/Download/secret.iso"

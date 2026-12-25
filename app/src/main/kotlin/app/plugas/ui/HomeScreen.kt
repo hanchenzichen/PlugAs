@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
-import android.app.AlertDialog
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.provider.Settings
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -15,49 +12,93 @@ import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.R
 import app.plugas.Root
-import app.plugas.core.Compatibility
+import app.plugas.core.Category
 import app.plugas.core.DeviceKind
 import app.plugas.core.PlugRequest
 import app.plugas.core.ProbeResult
 import app.plugas.core.ScanReport
-import app.plugas.core.Stage
 import app.plugas.core.Support
+import java.io.File
 
-/** The full list of what the phone can become, sorted by what works on this very phone. */
+/** What the phone can become, one block of colour for each of the six categories. */
 class HomeScreen(host: MainActivity) : Screen(host) {
-    private val list = kit.column(gap = 0)
-    private val bottom = kit.column()
-    private val scroll = ScrollView(host).apply {
-        addView(list)
+    private val left = kit.column()
+    private val right = kit.column()
+    private val leftScroll = scroll(left)
+    private val rightScroll = scroll(right)
+    override val view: View = with(kit) {
+        row(leftScroll.at(weighted(ViewGroup.LayoutParams.MATCH_PARENT)), rightScroll.at(weighted(ViewGroup.LayoutParams.MATCH_PARENT)))
+    }
+    private val devices = Devices(host)
+
+    /** On a wide screen the devices of this category are listed next to the blocks. */
+    private var open = Category.CONTROL
+    private var wide = false
+
+    private fun scroll(content: View) = ScrollView(host).apply {
+        addView(content)
         isVerticalScrollBarEnabled = false
         clipToPadding = false
-        with(kit) { pad(16, 8) }
-    }
-    override val view: View = with(kit) { column(scroll.at(fill()), bottom) }
-
-    private var choosing = false
-    private val chosen = LinkedHashSet<DeviceKind>()
-
-    /** True if the back button only ended the selection. */
-    fun leaveCombo(): Boolean {
-        if (!choosing) return false
-        choosing = false
-        chosen.clear()
-        refresh()
-        return true
+        with(kit) { pad(Kit.EDGE, 12) }
     }
 
-    override fun refresh(): Unit = with(kit) {
-        list.removeAllViews()
-        bottom.removeAllViews()
+    override fun refresh() {
+        wide = host.resources.configuration.screenWidthDp >= WIDE
+        left.removeAllViews()
+        right.removeAllViews()
         val report = Engine.report
-        add(row(
-            text(Texts.APP, 28f, bold = true).at(weighted()),
-            iconButton(R.drawable.ic_bug_report, Texts.DIAGNOSE, color.faint) { host.show(DiagnosticsScreen(host)) },
-        ), 0)
-        add(row(icon(R.drawable.ic_info, color.onWarn, 20), text(Texts.UNTESTED, 13f, color.onWarn).at(weighted()), gap = 10)
-            .pad(14, 10).apply { background = shape(color.warn, 16) }, 4)
+        val ready = report != null && Engine.phase != Phase.SCANNING && Engine.root != Root.ASKING
+        rightScroll.visibility = if (wide && ready) View.VISIBLE else View.GONE
+        add(left, top(), 0)
+        val asking = Engine.phase == Phase.SCANNING || Engine.root == Root.ASKING
+        // Someone who has just installed the app should first read what it is for.
+        if (report != null || asking) add(left, status(), 14) else add(left, introduction(), 10)
+        if (report == null || !ready) {
+            if (!asking) add(left, rootCard(), 18)
+            preview()
+            return
+        }
+        // While USB is being switched everything stays in its place, only paler and out of reach.
+        val idle = Engine.phase == Phase.IDLE
+        if (idle && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) add(left, crashCard(report), 12)
+        // It worked before and was refused now, so everything below would fail without a word.
+        if (idle && Engine.root == Root.REFUSED) add(left, rootCard(), 12)
+        val from = left.childCount
+        blocks(report)
+        val side = if (wide) right else left
+        if (wide) {
+            add(side, kit.heading(Texts.name(open)), 4)
+            for (k in devices.sorted(open, report)) add(side, devices.row(k, report), 10)
+        }
+        lastUsed(side, report)
+        if (host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) add(side, checkCard(), 12)
+        with(kit) {
+            add(side, row(
+                button(Texts.COMBO, Kit.Look.PLAIN, R.drawable.ic_layers) { if (!Engine.isBusy) host.show(ComboScreen(host)) }.at(weighted()),
+                button(Texts.RESULT, Kit.Look.PLAIN, R.drawable.ic_check_circle) { if (!Engine.isBusy) host.show(ResultScreen(host)) }.at(weighted()),
+                gap = 12,
+            ), 12)
+            // Whoever needs this is in a hurry, so it is not left to the diagnostics page alone.
+            add(side, button(Texts.RECOVER_SHORT, Kit.Look.PLAIN, R.drawable.ic_settings_backup_restore) { if (!Engine.isBusy) host.recover() }, 12)
+            add(side, text(Texts.UNTESTED_SHORT, 12f, color.faint).apply { gravity = Gravity.CENTER }, 16)
+        }
+        for (i in from until left.childCount) left.getChildAt(i).alpha = if (idle) 1f else 0.35f
+        right.alpha = if (idle) 1f else 0.35f
+    }
 
+    private fun add(to: LinearLayout, v: View, top: Int) = to.addView(v, kit.matchWide().apply { topMargin = kit.dp(top) })
+
+    private fun top() = with(kit) {
+        row(
+            chip(R.drawable.ic_plug, Tone.CONTROL.fill, Tone.CONTROL.ink, 38, 34),
+            text(Texts.APP, 27f, bold = true).at(weighted().apply { marginStart = dp(6) }).apply { isAccessibilityHeading = true },
+            iconButton(R.drawable.ic_info, Texts.ABOUT_TITLE, color.faint) { host.show(AboutScreen(host)) },
+            iconButton(R.drawable.ic_bug_report, Texts.DIAGNOSE, color.faint) { host.show(DiagnosticsScreen(host)) },
+            gap = 4,
+        )
+    }
+
+    private fun status() = with(kit) {
         val waiting = when {
             Engine.root == Root.ASKING -> Texts.ROOT_ASKING
             Engine.phase == Phase.SCANNING -> Texts.SCANNING
@@ -66,34 +107,54 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             Engine.phase == Phase.UNPLUGGING -> Texts.UNPLUGGING
             else -> null
         }
-        if (waiting != null) {
-            add(card(row(ProgressBar(host).at(LinearLayout.LayoutParams(dp(28), dp(28))), text(waiting, 17f, bold = true), gap = 14)), 12)
-            if (Engine.phase != Phase.SCANNING || report == null) return
-        } else if (report == null) {
-            add(rootCard(), 12)
-            return
-        } else {
-            add(statusCard(), 12)
+        val words = if (waiting != null) text(waiting, 19f, WHITE, bold = true)
+        else column(text(Texts.NOW_NORMAL, 21f, WHITE, bold = true), text(Texts.NOW_NORMAL_HINT, 14f, 0xFFC6CCD8.toInt()), gap = 4)
+        val sign = if (waiting != null) ProgressBar(host).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(YELLOW)
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        } else CableView(host, WHITE, YELLOW, YELLOW).at(LinearLayout.LayoutParams(dp(80), dp(48)))
+        row(words.at(weighted()), sign, gap = 12).pad(22, 22).apply {
+            background = shape(color.block)
+            minimumHeight = dp(100)
         }
-        if (!choosing && (report.lastFailure.isNotEmpty() || ProbeResult.CRASHED in report.probes.values)) {
-            add(crashCard(report), 12)
-        }
-        if (!choosing && host.store.lastCheck.isEmpty() && MainActivity.checkable(report) != null) add(checkCard(), 12)
-        catalogue(report)
-        if (choosing) bottom.addView(comboBar(report))
-        list.addView(space(24))
     }
 
-    private fun add(v: View, top: Int) {
-        list.addView(v, kit.matchWide().apply { topMargin = kit.dp(top) })
+    private fun introduction() = with(kit) {
+        column(text(Texts.TAGLINE, 24f, bold = true), text(Texts.INTRO, 15f, color.faint), gap = 8).pad(4, 6)
     }
 
     private fun rootCard() = with(kit) {
-        card(
-            text(Texts.ROOT_TITLE, 20f, bold = true),
-            text(if (Engine.root == Root.REFUSED) Texts.ROOT_REFUSED else Texts.ROOT_BODY, 15f, color.faint),
-            button(Texts.ROOT_BUTTON, Kit.Look.MAIN) { Engine.scan() }.at(matchWide().apply { topMargin = dp(6) }),
-        )
+        val tone = Tone.CONTROL
+        column(
+            text(Texts.ROOT_TITLE, 24f, tone.ink, bold = true),
+            text(if (Engine.root == Root.REFUSED) Texts.ROOT_REFUSED else Texts.ROOT_BODY, 15f, tone.ink),
+            row(text(Texts.ROOT_BUTTON, 16f, tone.deep, bold = true)).pad(18, 12).apply {
+                gravity = Gravity.CENTER
+                minimumHeight = dp(52)
+                background = pressable(WHITE, 26, tone.deep)
+                tappable(Texts.ROOT_BUTTON) { Engine.scan() }
+            }.at(matchWide().apply { topMargin = dp(8) }),
+            gap = 8,
+        ).pad(22, 22).apply { background = shape(tone.fill) }
+    }
+
+    /** Before the check nothing is known about this phone, so this only says what the app is about. */
+    private fun preview() = with(kit) {
+        add(left, heading(Texts.CAN_BE), 22)
+        for (c in Category.values()) {
+            val tone = Tone.of(c)
+            add(left, row(
+                chip(iconOf(c), tone.fill, tone.ink, 44),
+                column(
+                    text(Texts.name(c), 16f, bold = true),
+                    text(Texts.names(DeviceKind.values().filter { it.category == c }), 13f, color.faint),
+                    gap = 1,
+                ).at(weighted()),
+                gap = 14,
+            ), 10)
+        }
+        add(left, text(Texts.WHY_ROOT, 13f, color.faint).pad(4, 0), 20)
+        add(left, text(Texts.UNTESTED, 13f, color.faint).pad(4, 0), 10)
     }
 
     private fun checkCard() = with(kit) {
@@ -107,156 +168,112 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     private fun crashCard(report: ScanReport) = with(kit) {
         val names = report.lastFailure.split(",").mapNotNull { n -> DeviceKind.values().firstOrNull { it.name == n } }
-        val what = if (names.isEmpty()) "上次检测到一半，手机重启了，相关的检测先跳过了。"
-        else "上次当“${names.joinToString("、") { Texts.name(it) }}”的时候，手机重启了。如果不是你自己重启的，说明内核可能有问题，建议先别用它，把诊断报告发给开发者。"
         card(
-            text(what, 14f, color.onWarn),
-            button("知道了，重新检测", Kit.Look.PLAIN) { Engine.forgetCrashes() },
-            fill = color.warn, gap = 10,
+            row(icon(R.drawable.ic_error, color.danger, 24), text(Texts.crashed(names), 14f).at(weighted()), gap = 12),
+            button(Texts.CRASH_BUTTON) { Engine.forgetCrashes() },
+            gap = 12,
         )
     }
 
-    private fun statusCard() = with(kit) {
-        card(
-            row(
-                column(
-                    text(if (choosing) Texts.COMBO else Texts.NOW_NORMAL, 20f, bold = true),
-                    text(if (choosing) Texts.COMBO_HINT else Texts.NOW_NORMAL_HINT, 14f, color.faint),
-                    gap = 2,
-                ).at(weighted()),
-                if (choosing) button(Texts.COMBO_CANCEL, Kit.Look.PLAIN) { leaveCombo() }
-                else button(Texts.COMBO, icon = R.drawable.ic_layers) {
-                    choosing = true
-                    refresh()
-                },
-                gap = 12,
-            ),
+    private fun blocks(report: ScanReport) = with(kit) {
+        val high = ViewGroup.LayoutParams.MATCH_PARENT
+        add(left, big(report), 12)
+        add(left, row(
+            block(Category.STORAGE, report, 24f).at(weighted(high)), block(Category.MEDIA, report, 24f).at(weighted(high)), gap = 12,
+        ).apply { gravity = Gravity.FILL_VERTICAL }, 12)
+        add(left, row(
+            block(Category.MUSIC, report, 20f).at(weighted(high)), block(Category.DEVELOP, report, 20f).at(weighted(high)),
+            block(Category.SECURITY, report, 20f).at(weighted(high)), gap = 12,
+        ).apply { gravity = Gravity.FILL_VERTICAL }, 12)
+    }
+
+    private fun visit(c: Category) {
+        if (Engine.isBusy) return
+        if (!wide) return host.show(CategoryScreen(host, c))
+        open = c
+        refresh()
+    }
+
+    /** The most used category shows its devices right away. */
+    private fun big(report: ScanReport): View = with(kit) {
+        val tone = Tone.CONTROL
+        val words = column(
+            text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true), text(Texts.describe(Category.CONTROL), 14f, tone.ink), gap = 2,
         )
-    }
-
-    private fun catalogue(report: ScanReport) {
-        val verdicts = DeviceKind.values().associateWith { Compatibility.verdict(it, report) }
-        fun can(k: DeviceKind) = verdicts.getValue(k).support != Support.NO
-        section(Texts.SECTION_READY, DeviceKind.values().filter { it.stage == Stage.BUILT_IN && can(it) }, report)
-        if (choosing) return
-        section(Texts.SECTION_SYSTEM, DeviceKind.values().filter { it.stage == Stage.SYSTEM && can(it) }, report)
-        section(Texts.SECTION_PLANNED, DeviceKind.values().filter { it.stage == Stage.PLANNED && can(it) }, report)
-        section(Texts.SECTION_NO, DeviceKind.values().filter { !can(it) }, report)
-        add(kit.button(Texts.RESCAN, Kit.Look.PLAIN) { Engine.scan() }, 20)
-    }
-
-    private fun section(title: String, kinds: List<DeviceKind>, report: ScanReport) = with(kit) {
-        if (kinds.isEmpty()) {
-            if (title == Texts.SECTION_READY) add(card(text(Texts.EMPTY_READY, 15f, color.faint)), 12)
-            return@with
-        }
-        add(text(title, 14f, color.faint, bold = true).pad(6, 0), 22)
-        for (pair in kinds.chunked(2)) {
-            val cells = pair.map { tile(it, report).at(LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)) }
-            // An empty cell keeps a single tile at half width.
-            val filled = if (cells.size == 2) cells else cells + space(1).at(weighted())
-            add(row(*filled.toTypedArray(), gap = 10).apply { gravity = Gravity.FILL_VERTICAL }, 10)
+        val kinds = devices.sorted(Category.CONTROL, report).map { round(it, report).at(weighted()) }
+        val content = column(words, row(*kinds.toTypedArray()).apply { gravity = Gravity.TOP }, gap = 16).pad(20, 18)
+        FrameLayout(host).apply {
+            background = pressable(tone.fill, ink = tone.ink)
+            clipToOutline = true
+            addView(icon(R.drawable.ic_mouse, tone.ink and 0x00FFFFFF or 0x26000000), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(14), 0) })
+            addView(content)
+            tappable(Texts.more(Texts.name(Category.CONTROL))) { visit(Category.CONTROL) }
         }
     }
 
-    private fun tile(kind: DeviceKind, report: ScanReport): View = with(kit) {
-        val verdict = Compatibility.verdict(kind, report)
-        val usable = kind.stage == Stage.BUILT_IN && verdict.support != Support.NO
-        val picked = kind in chosen
-        val ink = if (picked) color.onSoft else if (verdict.support == Support.NO) color.faint else color.text
-        val feedback = host.store.feedback(kind)
+    private fun round(kind: DeviceKind, report: ScanReport): View = with(kit) {
+        val tone = Tone.CONTROL
+        val works = devices.works(kind, report)
+        val size = if (host.resources.configuration.screenWidthDp < 360) 44 else 52
+        column(
+            FrameLayout(host).apply {
+                addView(icon(iconOf(kind), if (works) tone.deep else tone.ink), FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+                // Not only another colour: what can't be used is an empty ring.
+                background = if (works) shape(WHITE, 26) else outline(tone.ink and 0x00FFFFFF or 0x80000000.toInt(), 26)
+            }.at(LinearLayout.LayoutParams(dp(size), dp(size))),
+            text(Texts.name(kind), 12f, tone.ink).at(wrap()).apply { gravity = Gravity.CENTER },
+            gap = 6,
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            tappable(Texts.name(kind) + ", " + devices.note(kind, report)) { devices.tap(kind, report) }
+        }
+    }
+
+    private fun block(c: Category, report: ScanReport, size: Float): View = with(kit) {
+        val tone = Tone.of(c)
+        val kinds = DeviceKind.values().filter { it.category == c }
+        val works = kinds.filter { devices.works(it, report) }
         val note = when {
-            verdict.support != Support.YES -> Texts.reason(verdict.reason) to color.danger
-            !usable -> null
-            feedback == Store.GOOD -> Texts.CONFIRMED to color.good
-            feedback == Store.BAD -> Texts.REPORTED_BAD to color.danger
-            else -> Texts.NOT_CONFIRMED to color.faint
-        }
-        val mark = when {
-            picked -> icon(R.drawable.ic_check_circle, color.onSoft, 22)
-            choosing -> icon(R.drawable.ic_add, color.faint, 22)
-            else -> space(1).at(LinearLayout.LayoutParams(dp(1), dp(1)))
+            works.isNotEmpty() -> Texts.names(works)
+            kinds.any { devices.verdict(it, report).support != Support.NO } -> Texts.PLANNED_SHORT
+            else -> Texts.NO_SHORT
         }
         column(
-            row(
-                icon(iconOf(kind), if (usable && !picked) color.accent else ink, 28),
-                space(1).at(weighted(1)), mark,
-            ),
-            text(Texts.name(kind), 17f, ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
-            text(Texts.describe(kind), 13f, if (picked) color.onSoft else color.faint),
-            *listOfNotNull(note?.let { text(it.first, 12f, it.second) }).toTypedArray(),
-            gap = 4,
-        ).pad(16, 14).apply {
-            background = pressable(if (picked) color.soft else color.card)
-            contentDescription = Texts.name(kind) + "，" + Texts.describe(kind)
-            setOnClickListener { tapped(kind, report) }
+            icon(iconOf(c), tone.ink, if (size > 22) 40 else 32),
+            space(1).at(fill()),
+            text(Texts.name(c), size, tone.ink, bold = true),
+            text(note, 12f, tone.ink),
+        ).pad(if (size > 22) 18 else 14, 16).apply {
+            minimumHeight = dp(if (size > 22) 140 else 128)
+            background = pressable(tone.fill, ink = tone.ink)
+            tappable(Texts.name(c) + ", " + note) { visit(c) }
+            if (wide && open == c) isSelected = true
         }
     }
 
-    private fun tapped(kind: DeviceKind, report: ScanReport) {
-        val verdict = Compatibility.verdict(kind, report)
-        when {
-            Engine.isBusy -> Unit
-            verdict.support == Support.NO -> host.message(
-                Texts.name(kind) + "：用不了",
-                Texts.reason(verdict.reason) + "。\n\n这是手机系统内核决定的，换一个带这个驱动的内核才可能支持。",
-            )
-            kind.stage == Stage.PLANNED -> host.message(
-                Texts.name(kind) + "：还没做好",
-                "检测显示这台手机的内核带这个驱动，PlugAs 之后的版本会把功能补上。",
-            )
-            kind.stage == Stage.SYSTEM -> explainSystem(kind)
-            choosing -> {
-                if (!chosen.remove(kind)) chosen.add(kind)
-                refresh()
-            }
-            needsImage(setOf(kind)) -> host.show(ImageScreen(host, setOf(kind)))
-            else -> host.plug(PlugRequest(setOf(kind)))
-        }
-    }
-
-    private fun comboBar(report: ScanReport) = with(kit) {
-        val check = Compatibility.check(chosen, report)
-        val note = if (check.problems.isEmpty()) "可以一起用：" + chosen.joinToString("、") { Texts.name(it) }
-        else check.problems.joinToString("，") { Texts.problem(it) }
-        row(
-            text(note, 14f, if (check.blocked && chosen.isNotEmpty()) color.danger else color.faint).at(weighted()),
-            button(Texts.PLUG, Kit.Look.MAIN, R.drawable.ic_cable) {
-                if (!check.blocked) {
-                    val kinds = chosen.toSet()
-                    if (needsImage(kinds)) host.show(ImageScreen(host, kinds)) else host.plug(PlugRequest(kinds))
-                }
-            }.apply { alpha = if (check.blocked) 0.4f else 1f },
+    private fun lastUsed(to: LinearLayout, report: ScanReport) = with(kit) {
+        val last = host.store.last?.takeIf { r -> r.kinds.all { devices.works(it, report) } }
+        val pair = PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))
+        val offer = last ?: pair.takeIf { r -> r.kinds.all { devices.works(it, report) } } ?: return@with
+        add(to, heading(if (last != null) Texts.LAST else Texts.POPULAR), 20)
+        val signs = offer.kinds.sorted().take(3).map { icon(iconOf(it), color.text, 26) }
+        val file = offer.image?.let { File(it.path).name }
+        add(to, row(
+            row(*signs.toTypedArray(), gap = 8),
+            column(
+                text(Texts.names(offer.kinds), 16f, bold = true),
+                *(if (file != null) arrayOf<View>(text(file, 12f, color.faint)) else emptyArray()),
+            ).at(weighted()),
+            button(Texts.PLUG, Kit.Look.MAIN) { if (!Engine.isBusy) host.plug(offer) },
             gap = 12,
-        ).pad(20, 12).apply { setBackgroundColor(color.card) }
-    }
-
-    private fun explainSystem(kind: DeviceKind) {
-        val (body, intent) = if (kind == DeviceKind.NETWORK) {
-            "安卓自带 USB 网络共享，会自动分配地址，比自己模拟更稳。插上数据线，在下一页打开“USB 网络共享”。" to
-                Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")
-        } else {
-            "安卓 14 起，很多手机自带摄像头模式。插上数据线，在系统的 USB 选项里选“网络摄像头”。\n\n没有这一项，说明厂商没开放；PlugAs 自己的摄像头功能排在后面做。" to
-                Intent().setClassName("com.android.settings", "com.android.settings.Settings\$UsbDetailsActivity")
-        }
-        host.open(
-            AlertDialog.Builder(host).setTitle(Texts.name(kind)).setMessage(body)
-                .setNegativeButton(Texts.CANCEL, null)
-                .setPositiveButton("打开设置") { _, _ -> openSettings(intent) }
-        )
-    }
-
-    private fun openSettings(intent: Intent) {
-        try {
-            host.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            host.startActivity(Intent(Settings.ACTION_SETTINGS))
-        } catch (_: SecurityException) {
-            host.startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
+        ).pad(18, 12).apply { background = shape(color.card) }, 8)
     }
 
     companion object {
+        private const val WIDE = 600
+        private const val WHITE = -1
+        private const val YELLOW = 0xFFFFC61A.toInt()
+
         fun needsImage(kinds: Set<DeviceKind>) = DeviceKind.DISK in kinds || DeviceKind.CDROM in kinds
     }
 }

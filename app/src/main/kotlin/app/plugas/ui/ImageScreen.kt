@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
-import android.app.AlertDialog
+import android.content.res.ColorStateList
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Switch
 import app.plugas.Engine
 import app.plugas.Phase
 import app.plugas.R
@@ -18,9 +18,10 @@ import java.io.File
 
 /** Chooses or creates the file that becomes the USB drive or the CD. */
 class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Screen(host) {
+    override val kit = Kit(host, Palette.plain(host.night, Tone.STORAGE))
     private val cdrom = DeviceKind.CDROM in kinds
     private val list = kit.column()
-    override val view: View = with(kit) { ScrollView(host).apply { addView(list); pad(16, 8) } }
+    override val view: View = with(kit) { ScrollView(host).apply { addView(list); isVerticalScrollBarEnabled = false; pad(Kit.EDGE, 12) } }
     private var creating = false
 
     init {
@@ -31,28 +32,25 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
         with(kit) {
             list.removeAllViews()
             fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
-            add(row(
-                iconButton(R.drawable.ic_arrow_back, "返回") { host.show(HomeScreen(host)) },
-                text(if (cdrom) "放哪张光盘" else "用哪个 U 盘", 22f, bold = true).at(weighted()),
-                gap = 4,
-            ), 0)
+            add(header(if (cdrom) Texts.PICK_CD else Texts.PICK_DISK) { host.show(HomeScreen(host)) }, 0)
             val images = Engine.images
             if (images == null || creating || Engine.phase == Phase.PLUGGING) {
-                val what = if (creating) "正在新建，大的要等一会儿" else if (images == null) "正在找镜像文件" else Texts.PLUGGING
-                add(card(row(ProgressBar(host).at(wrap()), text(what, 16f), gap = 14)), 12)
+                val what = if (creating) Texts.IMAGES_CREATING else if (images == null) Texts.IMAGES_LOADING else Texts.PLUGGING
+                add(card(row(ProgressBar(host).apply { indeterminateTintList = ColorStateList.valueOf(color.accent) }.at(LinearLayout.LayoutParams(dp(32), dp(32))), text(what, 16f), gap = 14)), 12)
                 return
             }
             val shown = if (cdrom) images.filter { it.path.endsWith(".iso", ignoreCase = true) } else images
             if (!cdrom) {
-                add(button("新建空白 U 盘", Kit.Look.MAIN, R.drawable.ic_add) { askSize() }, 12)
+                add(button(Texts.IMAGE_NEW, Kit.Look.MAIN, R.drawable.ic_add) { askSize() }, 12)
             }
             if (shown.isEmpty()) {
-                val kind = if (cdrom) ".iso" else ".img 或 .iso"
-                add(card(text("还没有镜像", 18f, bold = true),
-                    text("把 $kind 文件放进手机的“下载”或“PlugAs”文件夹，再点刷新。", 15f, color.faint)), 12)
+                add(card(
+                    text(Texts.IMAGES_NONE, 18f, bold = true),
+                    text(Texts.imagesHint(if (cdrom) Texts.CD_TYPES else Texts.DISK_TYPES), 15f, color.faint),
+                ), 12)
             }
             for (image in shown) add(imageCard(image), 10)
-            add(button("刷新", Kit.Look.PLAIN) { Engine.loadImages() }, 16)
+            add(button(Texts.REFRESH, Kit.Look.PLAIN, R.drawable.ic_refresh) { Engine.loadImages() }, 16)
             add(space(24), 0)
         }
     }
@@ -62,19 +60,14 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
         val iso = file.extension.equals("iso", ignoreCase = true)
         val own = file.parentFile?.name == Images.FOLDER
         val tooBig = cdrom && image.size > Images.CD_SIZES.last
-        val writable = Switch(context).apply {
-            text = "允许电脑写入"
-            textSize = 15f
-            setTextColor(color.text)
-            isChecked = own && !iso
-        }
+        val writable = switch(Texts.WRITABLE, on = own && !iso)
         val parts = ArrayList<View>()
         parts.add(row(
-            icon(if (cdrom) R.drawable.ic_album else R.drawable.ic_hard_drive, color.accent, 28),
+            chip(if (cdrom) R.drawable.ic_album else R.drawable.ic_hard_drive, color.accent, color.onAccent, 44),
             column(text(file.name, 16f, bold = true), text(size(image.size), 13f, color.faint), gap = 2).at(weighted()),
             gap = 14,
         ))
-        if (tooBig) parts.add(text("超过 2.2 GB，当光驱会被截断。返回选“U 盘”，多数系统安装镜像也能用。", 13f, color.danger))
+        if (tooBig) parts.add(text(Texts.CD_TOO_BIG, 13f, color.danger))
         if (!cdrom && !iso) parts.add(writable)
         if (!tooBig) {
             parts.add(button(Texts.PLUG, Kit.Look.SOFT, R.drawable.ic_cable) {
@@ -84,19 +77,13 @@ class ImageScreen(host: MainActivity, private val kinds: Set<DeviceKind>) : Scre
         card(*parts.toTypedArray(), gap = 10)
     }
 
-    private fun askSize() {
-        val sizes = longArrayOf(1, 4, 8, 16, 32)
-        val labels = sizes.map { "$it GB" }.toTypedArray()
-        host.open(
-            AlertDialog.Builder(host).setTitle("新建多大的 U 盘？会占用同样大的手机空间")
-                .setItems(labels) { _, i -> create(sizes[i]) }
-                .setNegativeButton(Texts.CANCEL, null)
-        )
-    }
+    private fun askSize() = host.choose(
+        Texts.IMAGE_SIZE, Texts.IMAGE_SIZE_BODY, listOf(1L, 4L, 8L, 16L, 32L), null, { "$it GB" },
+    ) { if (it != null) create(it) }
 
     private fun create(gigabytes: Long) {
         val taken = Engine.images.orEmpty().map { File(it.path).nameWithoutExtension }.toSet()
-        val base = "U盘-${gigabytes}GB"
+        val base = Texts.imageName(gigabytes)
         val name = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
         creating = true
         Engine.createImage(name, gigabytes shl 30) { creating = false }

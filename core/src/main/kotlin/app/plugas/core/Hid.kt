@@ -117,6 +117,7 @@ object Key {
     const val F1 = 0x3A
     const val PRINT_SCREEN = 0x46
     const val INSERT = 0x49
+    const val MENU = 0x65
     const val HOME = 0x4A
     const val PAGE_UP = 0x4B
     const val DELETE = 0x4C
@@ -153,6 +154,64 @@ object KeyboardReport {
         }
         return out
     }
+}
+
+/**
+ * A keyboard under several fingers. Keys stay down as long as their finger does. A modifier that was
+ * tapped alone stays down until the next key, so that one finger is enough for Ctrl and C.
+ */
+class KeysDown {
+    /** In the order they were pressed, because a report has room for six. */
+    private val keys = LinkedHashSet<Int>()
+    private var held = 0
+    private var waiting = 0
+
+    /** Modifiers that were down when another key was pressed; those are not left waiting. */
+    private var used = 0
+
+    /** What the computer sees as pressed. */
+    val modifiers: Int get() = held or waiting
+    val pressed: Set<Int> get() = keys
+
+    fun press(usage: Int): ByteArray {
+        keys.add(usage)
+        used = used or held
+        return report()
+    }
+
+    fun lift(usage: Int): ByteArray {
+        keys.remove(usage)
+        if (keys.isEmpty()) waiting = 0
+        return report()
+    }
+
+    fun pressModifier(bit: Int): ByteArray {
+        // A second tap takes a waiting one back.
+        if (waiting and bit != 0) {
+            waiting = waiting and bit.inv()
+            used = used or bit
+        } else {
+            used = used and bit.inv()
+        }
+        held = held or bit
+        return report()
+    }
+
+    fun liftModifier(bit: Int): ByteArray {
+        held = held and bit.inv()
+        if (used and bit == 0) waiting = waiting or bit
+        return report()
+    }
+
+    fun clear(): ByteArray {
+        keys.clear()
+        held = 0
+        waiting = 0
+        used = 0
+        return KeyboardReport.RELEASE
+    }
+
+    private fun report() = KeyboardReport.press(modifiers, *keys.take(6).toIntArray())
 }
 
 object MouseReport {

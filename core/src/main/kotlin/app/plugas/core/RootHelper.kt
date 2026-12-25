@@ -465,7 +465,7 @@ class RootHelper(
 
         /** What tells the computer that nothing is pressed any more. */
         private fun letGo(kind: DeviceKind): List<ByteArray> = when (kind) {
-            DeviceKind.KEYBOARD -> listOf(KeyboardReport.RELEASE)
+            DeviceKind.KEYBOARD, DeviceKind.SCANNER -> listOf(KeyboardReport.RELEASE)
             DeviceKind.MOUSE -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
             DeviceKind.GAMEPAD -> listOf(GamepadState().report())
             DeviceKind.TOUCHSCREEN -> listOf(TouchState.RELEASE)

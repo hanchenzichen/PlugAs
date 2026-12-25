@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import app.plugas.core.CheckReport
+import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
 import app.plugas.core.HelperClient
 import app.plugas.core.HelperMain
@@ -156,6 +157,12 @@ object Engine : HelperClient.Listener {
             checked = result
             phase = Phase.IDLE
         }
+    }
+
+    /** Presses Caps Lock a few dozen times and tells how long the computer took to answer. */
+    fun measure(done: (Delay?) -> Unit) {
+        if (phase != Phase.PLUGGED) return
+        run({ client?.measure(PRESSES) }, done)
     }
 
     /** The emergency button: clears everything of ours away and reconnects the phone's own USB. */
@@ -320,6 +327,9 @@ object Engine : HelperClient.Listener {
 
     private const val SERIAL_LIMIT = 60_000
     private const val LOG_LINES = 300
+
+    /** Even, so that Caps Lock ends as it was. */
+    private const val PRESSES = 40
 }
 
 /** Decodes text that arrives in pieces, where a Chinese character may be cut in the middle. */

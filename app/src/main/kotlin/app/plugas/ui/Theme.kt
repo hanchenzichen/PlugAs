@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -16,68 +15,118 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import app.plugas.R
+import app.plugas.core.Category
 import app.plugas.core.DeviceKind
 
-/** Colours follow the phone's wallpaper from Android 12 on, with a fixed set before that. */
-class Palette(context: Context) {
-    private val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-        Configuration.UI_MODE_NIGHT_YES
-    val isNight = night
+/**
+ * The colours of one category. [ink] is readable on [fill] and [lift], [deep] on white and [pale],
+ * [glow] on black. Checked for a contrast of at least 4.5 to 1.
+ */
+enum class Tone(val fill: Int, val ink: Int, val lift: Int, val deep: Int, val pale: Int, val glow: Int) {
+    CONTROL(rgb(0x2450F0), WHITE, rgb(0x3A62FA), rgb(0x2450F0), rgb(0xE4E9FF), rgb(0x8FA8FF)),
+    STORAGE(rgb(0xFF8A1F), rgb(0x221100), rgb(0xFFA04A), rgb(0x8A3F00), rgb(0xFFEBD6), rgb(0xFFA64D)),
+    MEDIA(rgb(0xE0245E), WHITE, rgb(0xC2184C), rgb(0xB3123F), rgb(0xFFE1EA), rgb(0xFF7A9F)),
+    MUSIC(rgb(0x7A2FF0), WHITE, rgb(0x6A1FDB), rgb(0x5A17C8), rgb(0xEEE2FF), rgb(0xB794FF)),
+    DEVELOP(rgb(0x0B7F3E), WHITE, rgb(0x096A33), rgb(0x0B6B35), rgb(0xDCF5E6), rgb(0x4CCB84)),
+    SECURITY(rgb(0xFFC61A), rgb(0x221B00), rgb(0xFFD75A), rgb(0x5C4600), rgb(0xFFF2C4), rgb(0xFFD34D));
 
-    private val pick: (Int, Int, Long, Long) -> Int = { light, dark, plainLight, plainDark ->
-        when {
-            Build.VERSION.SDK_INT >= 31 -> context.getColor(if (night) dark else light)
-            night -> plainDark.toInt()
-            else -> plainLight.toInt()
-        }
+    companion object {
+        fun of(category: Category) = valueOf(category.name)
+        fun of(kind: DeviceKind) = of(kind.category)
     }
+}
 
-    val background = pick(android.R.color.system_neutral1_50, android.R.color.system_neutral1_900, 0xFFF6F8F6, 0xFF141816)
-    val card = pick(android.R.color.system_neutral1_0, android.R.color.system_neutral1_800, 0xFFFFFFFF, 0xFF222826)
-    val inset = pick(android.R.color.system_neutral2_100, android.R.color.system_neutral2_700, 0xFFE7ECE9, 0xFF323A37)
-    val text = pick(android.R.color.system_neutral1_900, android.R.color.system_neutral1_50, 0xFF171D1A, 0xFFEDF2EF)
-    val faint = pick(android.R.color.system_neutral2_600, android.R.color.system_neutral2_300, 0xFF56605B, 0xFFB4BEB9)
-    val accent = pick(android.R.color.system_accent1_600, android.R.color.system_accent1_200, 0xFF1F6F5C, 0xFF8FD6C1)
-    val onAccent = pick(android.R.color.system_accent1_0, android.R.color.system_accent1_800, 0xFFFFFFFF, 0xFF00382B)
-    val soft = pick(android.R.color.system_accent1_100, android.R.color.system_accent1_700, 0xFFD3EBE3, 0xFF23564A)
-    val onSoft = pick(android.R.color.system_accent1_900, android.R.color.system_accent1_100, 0xFF00201A, 0xFFD3EBE3)
+private const val WHITE = -1
+private const val BLACK = 0xFF111318.toInt()
+private fun rgb(v: Int) = v or (0xFF shl 24)
 
-    // Warnings keep their meaning whatever the wallpaper is.
-    val warn = if (night) 0xFF4A3B12.toInt() else 0xFFFFEFC7.toInt()
-    val onWarn = if (night) 0xFFFFE3A3.toInt() else 0xFF4D3800.toInt()
-    val danger = if (night) 0xFFFFB4AB.toInt() else 0xFFB3261E.toInt()
-    val good = if (night) 0xFF8CD9A0.toInt() else 0xFF1E7B3A.toInt()
+/** The colours of one screen, by what they are for. */
+class Palette private constructor(
+    /** True if the background needs light signs in the status bar. */
+    val isDark: Boolean,
+    val background: Int,
+    val card: Int,
+    /** A step further than [card], for something on a card. */
+    val inset: Int,
+    val text: Int,
+    val faint: Int,
+    /** The main button and what is written on it. */
+    val accent: Int,
+    val onAccent: Int,
+    /** The other buttons. */
+    val soft: Int,
+    val onSoft: Int,
+    val good: Int,
+    val danger: Int,
+    /** The block for the phone's own state, and for notices that must not be missed. */
+    val block: Int,
+) {
+    companion object {
+        fun isNight(context: Context) =
+            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+        /** Black on white, or the other way round, with the category's colour for what can be pressed. */
+        fun plain(night: Boolean, tone: Tone = Tone.CONTROL) = if (night) Palette(
+            isDark = true, background = rgb(0x0E1014), card = rgb(0x1B1F27), inset = rgb(0x272C36),
+            text = rgb(0xF4F6FA), faint = rgb(0xA7AFBD), accent = tone.fill, onAccent = tone.ink,
+            soft = rgb(0x272C36), onSoft = tone.glow, good = rgb(0x3DDC84), danger = rgb(0xFFB4AB), block = rgb(0x1B1F27),
+        ) else Palette(
+            isDark = false, background = WHITE, card = rgb(0xF1F3F7), inset = rgb(0xE2E6EE),
+            text = BLACK, faint = rgb(0x5B6270), accent = tone.fill, onAccent = tone.ink,
+            soft = tone.pale, onSoft = tone.deep, good = rgb(0x0B7F3E), danger = rgb(0xB3261E), block = BLACK,
+        )
+
+        /** The whole screen in the category's colour, for a device in use. At night it stays dark. */
+        fun full(night: Boolean, tone: Tone) = if (night) Palette(
+            isDark = true, background = rgb(0x0E1014), card = rgb(0x1B1F27), inset = rgb(0x313845),
+            text = rgb(0xF4F6FA), faint = rgb(0xC6CCD8), accent = rgb(0xF4F6FA), onAccent = BLACK,
+            soft = rgb(0x272C36), onSoft = rgb(0xF4F6FA), good = rgb(0x3DDC84), danger = rgb(0xFFB4AB), block = rgb(0x272C36),
+        ) else Palette(
+            isDark = tone.ink == WHITE, background = tone.fill, card = tone.lift, inset = tone.fill,
+            text = tone.ink, faint = tone.ink, accent = WHITE, onAccent = tone.deep,
+            soft = tone.lift, onSoft = tone.ink, good = tone.ink, danger = tone.ink, block = BLACK,
+        )
+    }
 }
 
 /** Small building blocks, so that screens read as a description of what is on them. */
-class Kit(val context: Context) {
-    val color = Palette(context)
+class Kit(val context: Context, val color: Palette) {
     private val density = context.resources.displayMetrics.density
 
     fun dp(v: Int): Int = (v * density + 0.5f).toInt()
 
-    fun shape(fill: Int, radius: Int = 20): GradientDrawable = GradientDrawable().apply {
+    fun shape(fill: Int, radius: Int = RADIUS): GradientDrawable = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = dp(radius).toFloat()
     }
 
-    fun pressable(fill: Int, radius: Int = 20): Drawable =
-        RippleDrawable(ColorStateList.valueOf(color.faint and 0x00FFFFFF or 0x33000000), shape(fill, radius), null)
+    fun outline(line: Int, radius: Int): GradientDrawable = shape(0, radius).apply { setStroke(dp(2), line) }
+
+    fun pressable(fill: Int, radius: Int = RADIUS, ink: Int = color.text): Drawable =
+        RippleDrawable(ColorStateList.valueOf(ink and 0x00FFFFFF or 0x33000000), shape(fill, radius), shape(-1, radius))
 
     fun text(value: CharSequence, size: Float = 15f, tint: Int = color.text, bold: Boolean = false) =
         TextView(context).apply {
             text = value
             textSize = size
             setTextColor(tint)
-            setLineSpacing(0f, 1.15f)
-            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setLineSpacing(0f, 1.12f)
+            if (bold) typeface = Typeface.create(Typeface.DEFAULT, if (size >= 20) 800 else 700, false)
         }
 
     fun icon(id: Int, tint: Int, size: Int = 24) = ImageView(context).apply {
         setImageResource(id)
         imageTintList = ColorStateList.valueOf(tint)
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    }
+
+    /** An icon on a rounded square, the way devices are shown in lists. */
+    fun chip(id: Int, fill: Int, ink: Int, size: Int = 48, sign: Int = size * 26 / 48) = FrameLayout(context).apply {
+        addView(icon(id, ink), FrameLayout.LayoutParams(dp(sign), dp(sign), Gravity.CENTER))
+        background = shape(fill, size / 3)
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 
@@ -88,6 +137,7 @@ class Kit(val context: Context) {
 
     private fun stack(direction: Int, children: Array<out View>, gap: Int) = LinearLayout(context).apply {
         orientation = direction
+        isBaselineAligned = false
         for ((i, child) in children.withIndex()) {
             val p = child.layoutParams as? LinearLayout.LayoutParams
                 ?: if (direction == LinearLayout.VERTICAL) matchWide() else wrap()
@@ -100,7 +150,8 @@ class Kit(val context: Context) {
 
     fun wrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-    fun weighted(height: Int = ViewGroup.LayoutParams.WRAP_CONTENT) = LinearLayout.LayoutParams(0, height, 1f)
+    fun weighted(height: Int = ViewGroup.LayoutParams.WRAP_CONTENT, weight: Float = 1f) =
+        LinearLayout.LayoutParams(0, height, weight)
 
     fun fill() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
 
@@ -109,7 +160,10 @@ class Kit(val context: Context) {
     fun <T : View> T.at(params: LinearLayout.LayoutParams): T = apply { layoutParams = params }
 
     fun card(vararg children: View, fill: Int = color.card, gap: Int = 8) =
-        column(*children, gap = gap).pad(18, 16).apply { background = shape(fill) }
+        column(*children, gap = gap).pad(20, 18).apply { background = shape(fill) }
+
+    /** Small grey line above a group. */
+    fun heading(value: String) = text(value, 14f, color.faint, bold = true).pad(4, 0).apply { isAccessibilityHeading = true }
 
     enum class Look { MAIN, SOFT, PLAIN }
 
@@ -117,46 +171,80 @@ class Kit(val context: Context) {
         val (fill, ink) = when (look) {
             Look.MAIN -> color.accent to color.onAccent
             Look.SOFT -> color.soft to color.onSoft
-            Look.PLAIN -> color.inset to color.text
+            Look.PLAIN -> color.card to color.text
         }
         val title = text(label, 15f, ink, bold = true).apply {
-            maxLines = 1
+            maxLines = 2
+            gravity = Gravity.CENTER
             ellipsize = TextUtils.TruncateAt.END
         }
         val content = if (icon == 0) row(title) else row(icon(icon, ink, 20), title, gap = 8)
         return content.apply {
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            pad(16, 8)
-            background = pressable(fill, 24)
-            contentDescription = label
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
+            pad(18, 8)
+            background = pressable(fill, 24, ink)
+            tappable(label, onClick)
         }
     }
 
-    fun iconButton(id: Int, label: String, tint: Int = color.text, onClick: () -> Unit): View =
+    /** A switch in the colours of this screen. */
+    fun switch(label: String, on: Boolean, tint: Int = color.accent) = Switch(context).apply {
+        text = label
+        textSize = 15f
+        setTextColor(color.text)
+        minHeight = dp(48)
+        isChecked = on
+        val checked = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        thumbTintList = ColorStateList(checked, intArrayOf(tint, color.faint))
+        trackTintList = ColorStateList(checked, intArrayOf(tint and 0x00FFFFFF or 0x80000000.toInt(), color.faint and 0x00FFFFFF or 0x55000000))
+    }
+
+    fun iconButton(id: Int, label: String, tint: Int = color.text, fill: Int = 0, onClick: () -> Unit): View =
         FrameLayout(context).apply {
             addView(icon(id, tint), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-            background = pressable(0, 24)
-            contentDescription = label
-            setOnClickListener { onClick() }
+            background = pressable(fill, 24, tint)
+            tappable(label, onClick)
         }
 
-    fun pill(value: String, fill: Int, ink: Int) = text(value, 12f, ink, bold = true).apply {
-        pad(10, 4)
-        background = shape(fill, 12)
-        layoutParams = wrap()
+    /** Makes a group one thing for the finger and for the screen reader, which then says [label]. */
+    fun <T : View> T.tappable(label: String, onClick: () -> Unit): T = apply {
+        contentDescription = label
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Button"
+            }
+        }
     }
+
+    /** Name of the screen with the way back, and maybe something at the end. */
+    fun header(title: String, vararg end: View, onBack: () -> Unit) = row(
+        // The arrow itself, not the area around it, lines up with the content below.
+        iconButton(R.drawable.ic_arrow_back, Texts.BACK, onClick = onBack).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = -dp(12) },
+        text(title, 21f, bold = true).at(weighted()).apply { isAccessibilityHeading = true },
+        *end,
+        gap = 4,
+    )
 
     fun space(height: Int) = View(context).apply {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(height))
     }
+
+    companion object {
+        const val RADIUS = 28
+        /** Space between the edge of the screen and what is on it. */
+        const val EDGE = 20
+    }
 }
 
 fun iconOf(kind: DeviceKind): Int = icons.getValue(kind)
+
+fun iconOf(category: Category): Int = iconOf(DeviceKind.values().first { it.category == category && it != DeviceKind.KEYBOARD })
 
 private val icons = mapOf(
     DeviceKind.KEYBOARD to R.drawable.ic_keyboard,

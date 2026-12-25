@@ -3,15 +3,19 @@ package app.plugas.ui
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewAnimationUtils
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -27,15 +31,23 @@ import app.plugas.core.CheckResult
 import app.plugas.core.CheckStep
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
+import app.plugas.core.DiskImage
+import app.plugas.core.Layouts
 import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
 import app.plugas.core.Support
+import app.plugas.core.Target
+import kotlin.math.hypot
 
 /** One screen of the app. [refresh] is called whenever something in [Engine] changed. */
 abstract class Screen(val host: MainActivity) {
-    val kit: Kit get() = host.kit
+    /** Colours of this screen. A device in use fills it with the colour of its category. */
+    open val kit: Kit get() = host.kit
     abstract val view: View
     abstract fun refresh()
+
+    /** The phone was turned or the window got another size. */
+    open fun onResize() = refresh()
     open fun onLeave() {}
 }
 
@@ -44,17 +56,29 @@ class MainActivity : Activity() {
         private set
     lateinit var store: Store
         private set
+    val version: String get() = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
+    /** Of several plugged devices, the one to show first. */
+    var prefer: DeviceKind? = null
+    val night by lazy { Palette.isNight(this) }
+    private lateinit var root: FrameLayout
+
+    /** Holds the screen, clear of the system's bars. */
     private lateinit var frame: FrameLayout
     private var screen: Screen? = null
     private val observer: () -> Unit = { onEngineChanged() }
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
+    private var unfolding: View? = null
+    private var touchX = 0f
+    private var touchY = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        kit = Kit(this)
+        kit = Kit(this, Palette.plain(night))
         store = Store(getSharedPreferences("plugas", Context.MODE_PRIVATE))
-        frame = FrameLayout(this).apply { setBackgroundColor(kit.color.background) }
-        setContentView(frame)
+        frame = FrameLayout(this)
+        root = FrameLayout(this).apply { addView(frame) }
+        setContentView(root)
         drawBehindBars()
         if (Build.VERSION.SDK_INT >= 33) listenForBack()
         show(if (Engine.phase == Phase.PLUGGED) ControlScreen(this) else HomeScreen(this))
@@ -75,10 +99,9 @@ class MainActivity : Activity() {
             Engine.unplug()
             return
         }
-        open(
-            AlertDialog.Builder(this).setTitle(Texts.EJECT_TITLE).setMessage(Texts.EJECT_BODY)
-                .setNegativeButton(Texts.CANCEL, null)
-                .setPositiveButton(Texts.EJECT_DONE) { _, _ -> Engine.unplug() }
+        ask(
+            Texts.EJECT_TITLE, Texts.EJECT_BODY, null,
+            Choice(Texts.EJECT_DONE) { Engine.unplug() }, Choice(Texts.CANCEL),
         )
     }
 
@@ -110,29 +133,117 @@ class MainActivity : Activity() {
 
     private fun goBack() {
         when (screen) {
-            is HomeScreen -> if ((screen as HomeScreen).leaveCombo()) return else moveTaskToBack(true)
             // Going back must not pull the plug by accident; the app just steps aside.
-            is ControlScreen -> moveTaskToBack(true)
+            is HomeScreen, is ControlScreen -> moveTaskToBack(true)
             else -> show(HomeScreen(this))
         }
     }
 
     fun show(next: Screen) {
         screen?.onLeave()
+        endUnfolding()
         currentFocus?.let {
             getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
         }
         screen = next
+        if (next !is ControlScreen) turn(null)
+        if (next is ControlScreen && frame.childCount > 0 && root.isAttachedToWindow && motionAllowed) unfold(next) else place(next)
+        next.refresh()
+    }
+
+    private fun place(next: Screen) {
         frame.removeAllViews()
         frame.addView(next.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        next.refresh()
+        paint(next.kit.color)
+    }
+
+    /** Holds the screen sideways, or upright, or as the phone is held. */
+    fun turn(wide: Boolean?) {
+        requestedOrientation = when (wide) {
+            true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            false -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    /** The colour of the device spreads from where the finger was, then its controls are there. */
+    private fun unfold(next: Screen) {
+        val cover = View(this).apply {
+            setBackgroundColor(next.kit.color.background)
+            // So that nothing below it can be tapped any more.
+            isClickable = true
+        }
+        root.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The cover has no size before the next layout, and a reveal needs one.
+        cover.measure(
+            View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY),
+        )
+        cover.layout(0, 0, root.width, root.height)
+        val far = hypot(root.width.toFloat(), root.height.toFloat())
+        unfolding = cover
+        ViewAnimationUtils.createCircularReveal(cover, touchX.toInt(), touchY.toInt(), 0f, far).apply {
+            duration = UNFOLD_MS
+            start()
+        }
+        // By the clock and not by the animation's own word, so that nothing can leave the cover on the controls.
+        root.postDelayed({
+            if (unfolding === cover) {
+                endUnfolding()
+                place(next)
+            }
+        }, UNFOLD_MS)
+    }
+
+    private fun endUnfolding() {
+        unfolding?.let { root.removeView(it) }
+        unfolding = null
+    }
+
+    /** Colours the whole window, bars included. */
+    fun paint(color: Palette) {
+        root.setBackgroundColor(color.background)
+        if (Build.VERSION.SDK_INT >= 30) paintBars30(color) else paintBars(color)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun paintBars(color: Palette) {
+        root.systemUiVisibility = if (color.isDark) 0
+        else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+    }
+
+    @SinceApi(30)
+    private fun paintBars30(color: Palette) {
+        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (color.isDark) 0 else light, light)
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        touchX = e.x
+        touchY = e.y
+        return super.dispatchTouchEvent(e)
+    }
+
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        screen?.onResize()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        screen?.refresh()
     }
 
     private fun onEngineChanged() {
         if (Engine.root == Root.GRANTED) store.wasGranted = true
+        if (Engine.phase == Phase.PLUGGED) store.last = Engine.current
         when {
             Engine.phase == Phase.PLUGGED && screen !is ControlScreen && screen !is DiagnosticsScreen -> show(ControlScreen(this))
             Engine.phase == Phase.IDLE && screen is ControlScreen -> show(HomeScreen(this))
+            Engine.phase == Phase.IDLE && Engine.report != null && !store.sawResult -> {
+                store.sawResult = true
+                show(ResultScreen(this))
+            }
             else -> screen?.refresh()
         }
         if (dialog?.isShowing == true) return
@@ -174,6 +285,25 @@ class MainActivity : Activity() {
         if (kind == null) message(Texts.CHECK_TITLE, Texts.CHECK_NONE) else Engine.check(kind)
     }
 
+    fun recover() = Engine.recover { ok -> if (ok) message(Texts.APP, Texts.RECOVERED) }
+
+    fun measure() {
+        if (Engine.usbState != "configured") return message(Texts.DELAY, Texts.STATE_WAITING)
+        ask(Texts.DELAY, Texts.DELAY_RUNNING, null)
+        Engine.measure { delay ->
+            val usual = delay?.within(50)
+            val most = delay?.within(95)
+            // An error has a message of its own, shown when this one closes.
+            if (delay == null) dialog?.dismiss()
+            else if (usual == null || most == null) message(Texts.DELAY, Texts.DELAY_NONE)
+            else {
+                fun millis(micros: Int) = "%.1f".format(micros / 1000.0)
+                store.lastDelay = "delay ${millis(usual)} ms usually, ${millis(most)} ms for 95% of ${delay.micros.size}"
+                message(Texts.DELAY, Texts.delay(millis(usual), millis(most), delay.micros.size))
+            }
+        }
+    }
+
     /** From now on these devices start without a trial. */
     fun keep() {
         Engine.current?.kinds?.forEach { store.setTried(it) }
@@ -183,18 +313,19 @@ class MainActivity : Activity() {
     /** The one place that starts plugging in, so that the warning can't be skipped by accident. */
     fun plug(request: PlugRequest) {
         if (!store.warned) {
-            val again = CheckBox(this).apply { text = Texts.WARN_AGAIN }
-            val holder = FrameLayout(this).apply {
-                setPadding(kit.dp(20), kit.dp(8), kit.dp(20), 0)
-                addView(again)
+            val again = CheckBox(this).apply {
+                text = Texts.WARN_AGAIN
+                textSize = 15f
+                setTextColor(kit.color.text)
+                minHeight = kit.dp(48)
             }
-            open(
-                AlertDialog.Builder(this).setTitle(Texts.WARN_TITLE).setMessage(Texts.WARN_BODY).setView(holder)
-                    .setNegativeButton(Texts.CANCEL, null)
-                    .setPositiveButton(Texts.PLUG) { _, _ ->
-                        store.warned = again.isChecked
-                        reallyPlug(request)
-                    }
+            ask(
+                Texts.WARN_TITLE, Texts.WARN_BODY, again,
+                Choice(Texts.PLUG) {
+                    store.warned = again.isChecked
+                    reallyPlug(request)
+                },
+                Choice(Texts.CANCEL),
             )
         } else {
             reallyPlug(request)
@@ -214,14 +345,13 @@ class MainActivity : Activity() {
     }
 
     private fun askFeedback(kinds: Set<DeviceKind>) {
-        val names = kinds.sorted().joinToString("、") { Texts.name(it) }
         val why = if (Engine.trialOver) Texts.TRIAL_OVER + "\n\n" else ""
         Engine.trialOver = false
-        open(
-            AlertDialog.Builder(this).setTitle(Texts.FEEDBACK_TITLE).setMessage("$why$names\n\n${Texts.FEEDBACK_BODY}")
-                .setPositiveButton(Texts.FEEDBACK_GOOD) { _, _ -> mark(kinds, Store.GOOD) }
-                .setNegativeButton(Texts.FEEDBACK_BAD) { _, _ -> mark(kinds, Store.BAD) }
-                .setNeutralButton(Texts.FEEDBACK_SKIP, null)
+        ask(
+            Texts.FEEDBACK_TITLE, "$why${Texts.names(kinds)}\n\n${Texts.FEEDBACK_BODY}", null,
+            Choice(Texts.FEEDBACK_GOOD) { mark(kinds, Store.GOOD) },
+            Choice(Texts.FEEDBACK_BAD) { mark(kinds, Store.BAD) },
+            Choice(Texts.FEEDBACK_SKIP),
         )
     }
 
@@ -231,38 +361,35 @@ class MainActivity : Activity() {
         screen?.refresh()
     }
 
-    fun message(title: String, body: String) = open(
-        AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(Texts.CLOSE, null)
-    )
+    fun message(title: String, body: String) = ask(title, body, null, Choice(Texts.CLOSE))
 
-    fun open(builder: AlertDialog.Builder) {
+    /** One question at a time: a new one takes the place of the last. */
+    fun ask(title: String, body: CharSequence, content: View?, vararg choices: Choice) {
         dialog?.dismiss()
-        if (!isFinishing) dialog = builder.setOnDismissListener { frame.post { if (!isDestroyed) onEngineChanged() } }.show()
+        if (isFinishing) return
+        dialog = Sheet.show(this, kit, title, body, content, choices.toList()).apply {
+            setOnDismissListener { frame.post { if (!isDestroyed) onEngineChanged() } }
+        }
     }
+
+    fun <T> choose(title: String, body: String, items: List<T>, current: T, label: (T) -> String, pick: (T) -> Unit) = ask(
+        title, body, Sheet.options(kit, items, current, label) {
+            dialog?.dismiss()
+            pick(it)
+        },
+    )
 
     @Suppress("DEPRECATION")
     private fun drawBehindBars() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= 30) {
-            drawBehindBars30()
-            return
-        }
-        frame.fitsSystemWindows = true
-        if (!kit.color.isNight) {
-            frame.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        }
+        if (Build.VERSION.SDK_INT >= 30) drawBehindBars30() else frame.fitsSystemWindows = true
     }
 
     @SinceApi(30)
     @Suppress("DEPRECATION")
     private fun drawBehindBars30() {
         window.setDecorFitsSystemWindows(false)
-        if (!kit.color.isNight) {
-            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(light, light)
-        }
         frame.setOnApplyWindowInsetsListener { v, insets -> keepClear(v, insets) }
     }
 
@@ -279,6 +406,7 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_UNPLUG = "app.plugas.UNPLUG"
         const val TRIAL_SECONDS = 30
+        private const val UNFOLD_MS = 280L
 
         /** The least intrusive device this phone can be for a moment. */
         fun checkable(report: ScanReport): DeviceKind? = listOf(DeviceKind.MOUSE, DeviceKind.MIDI, DeviceKind.SERIAL)
@@ -295,6 +423,39 @@ class Store(private val prefs: SharedPreferences) {
     var wasGranted by flag("granted")
     var warned by flag("warned")
     var askedNotify by flag("asked-notify")
+    var askedCamera by flag("asked-camera")
+    var sawResult by flag("saw-result")
+    var scanEnter by flag("scan-enter", true)
+    var touchWide by flag("touch-wide", true)
+
+    /** What was plugged in last, to offer it again with one tap. */
+    var last: PlugRequest?
+        get() {
+            val names = prefs.getString("last-kinds", "").orEmpty().split(",")
+            val kinds = DeviceKind.values().filter { it.name in names }.toSet()
+            val path = prefs.getString("last-image", "").orEmpty()
+            if (kinds.isEmpty() || HomeScreen.needsImage(kinds) && path.isEmpty()) return null
+            return PlugRequest(kinds, if (path.isEmpty()) null else DiskImage(path, prefs.getBoolean("last-writable", false)))
+        }
+        set(v) {
+            if (v == null || v.copy(trialSeconds = 0) == last) return
+            prefs.edit().putString("last-kinds", v.kinds.joinToString(",") { it.name })
+                .putString("last-image", v.image?.path.orEmpty()).putBoolean("last-writable", v.image?.writable == true).apply()
+        }
+
+    /** What the computer's keyboard is set to. The app can't find that out by itself. */
+    var layout: Layouts
+        get() = Layouts.values().firstOrNull { it.name == prefs.getString("layout", "") } ?: Layouts.US
+        set(v) = prefs.edit().putString("layout", v.name).apply()
+
+    var target: Target
+        get() = Target.values().firstOrNull { it.name == prefs.getString("target", "") } ?: Target.ANY
+        set(v) = prefs.edit().putString("target", v.name).apply()
+
+    /** The last measured delay, for the diagnostic report. */
+    var lastDelay: String
+        get() = prefs.getString("last-delay", "").orEmpty()
+        set(v) = prefs.edit().putString("last-delay", v).apply()
 
     var pointerSpeed: Int
         get() = prefs.getInt("pointer-speed", 50)
@@ -313,8 +474,8 @@ class Store(private val prefs: SharedPreferences) {
 
     fun setFeedback(kind: DeviceKind, value: String) = prefs.edit().putString("feedback-$kind", value).apply()
 
-    private fun flag(key: String) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
-        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, false)
+    private fun flag(key: String, usual: Boolean = false) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
+        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, usual)
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) =
             prefs.edit().putBoolean(key, value).apply()
     }

@@ -13,7 +13,8 @@ enum class Stage {
     PLANNED,
 }
 
-enum class Group { INPUT, STORAGE, NETWORK, SOUND, CAMERA, SECURITY, OTHER }
+/** What people look for, in the order the app shows it. */
+enum class Category { CONTROL, STORAGE, MEDIA, MUSIC, DEVELOP, SECURITY }
 
 /**
  * One thing a phone can pretend to be.
@@ -22,45 +23,47 @@ enum class Group { INPUT, STORAGE, NETWORK, SOUND, CAMERA, SECURITY, OTHER }
  * are what the Linux drivers claim; they feed an estimate only, because the controller decides.
  */
 enum class DeviceKind(
-    val group: Group,
+    val category: Category,
     val stage: Stage,
     val functions: List<String>,
     val epIn: Int,
     val epOut: Int,
     val interfaces: Int,
 ) {
-    KEYBOARD(Group.INPUT, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
-    MOUSE(Group.INPUT, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
-    GAMEPAD(Group.INPUT, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
-    TOUCHSCREEN(Group.INPUT, Stage.PLANNED, listOf("hid"), 1, 1, 1),
-    SCANNER(Group.INPUT, Stage.PLANNED, listOf("hid"), 1, 1, 1),
+    KEYBOARD(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+    MOUSE(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+    TOUCHSCREEN(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+    GAMEPAD(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
 
-    DISK(Group.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
-    CDROM(Group.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
+    /** For the computer this is a keyboard. It has a number of its own, so that both can be used at once. */
+    SCANNER(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
 
-    SERIAL(Group.NETWORK, Stage.BUILT_IN, listOf("acm"), 2, 1, 2),
-    NETWORK(Group.NETWORK, Stage.SYSTEM, listOf("ncm", "rndis", "gsi", "ecm", "eem"), 2, 1, 2),
+    DISK(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
+    CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
-    MIDI(Group.SOUND, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
-    SOUND_CARD(Group.SOUND, Stage.PLANNED, listOf("uac2", "uac1"), 2, 1, 3),
+    WEBCAM(Category.MEDIA, Stage.SYSTEM, listOf("uvc"), 2, 0, 2),
+    SOUND_CARD(Category.MEDIA, Stage.PLANNED, listOf("uac2", "uac1"), 2, 1, 3),
 
-    WEBCAM(Group.CAMERA, Stage.SYSTEM, listOf("uvc"), 2, 0, 2),
+    MIDI(Category.MUSIC, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
 
-    SECURITY_KEY(Group.SECURITY, Stage.PLANNED, listOf("hid"), 1, 1, 1),
-    SMART_CARD(Group.SECURITY, Stage.PLANNED, listOf("ccid"), 2, 1, 1),
+    SERIAL(Category.DEVELOP, Stage.BUILT_IN, listOf("acm"), 2, 1, 2),
+    NETWORK(Category.DEVELOP, Stage.SYSTEM, listOf("ncm", "rndis", "gsi", "ecm", "eem"), 2, 1, 2),
+    PRINTER(Category.DEVELOP, Stage.PLANNED, listOf("printer"), 1, 1, 1),
 
-    PRINTER(Group.OTHER, Stage.PLANNED, listOf("printer"), 1, 1, 1),
+    SECURITY_KEY(Category.SECURITY, Stage.PLANNED, listOf("hid"), 1, 1, 1),
+    SMART_CARD(Category.SECURITY, Stage.PLANNED, listOf("ccid"), 2, 1, 1),
     ;
 
     companion object {
         val builtIn: List<DeviceKind> = values().filter { it.stage == Stage.BUILT_IN }
 
         /**
-         * What the root helper can already plug in. A device joins here once the lab has proven it,
-         * and becomes [Stage.BUILT_IN] when the app has a screen for it. Only add at the end: the
-         * place in this list is part of the number by which Windows remembers a combination.
+         * What the root helper can plug in. A device joins here once the lab has proven it, and
+         * becomes [Stage.BUILT_IN] when the app has a screen for it. Only add at the end: the place
+         * in this list is part of the number by which Windows remembers a combination.
          */
-        val pluggable: List<DeviceKind> = builtIn + TOUCHSCREEN
+        val pluggable: List<DeviceKind> =
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"
