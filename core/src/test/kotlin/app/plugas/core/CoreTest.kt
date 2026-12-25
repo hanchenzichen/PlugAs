@@ -283,6 +283,20 @@ class CoreTest {
         root.deleteRecursively()
     }
 
+    @Test fun theRightOneOfSeveralControllersIsUsedAgain() {
+        val dir = Files.createTempDirectory("plugas").toFile()
+        val paths = Paths(controllers = File(dir, "udc"), state = dir)
+        for (name in listOf("a600000.dwc3", "a800000.dwc3", "dummy_udc.0")) File(paths.controllers, name).mkdirs()
+        val journal = Journal(dir) { "boot-1" }
+        assertEquals("a600000.dwc3", Controllers.pick(paths, emptyList(), "", journal.controller()))
+        journal.rememberController("a800000.dwc3")
+        assertEquals("a800000.dwc3", Controllers.pick(paths, emptyList(), "", journal.controller()))
+        // What Android says counts more, and a name from before a restart counts nothing.
+        assertEquals("a600000.dwc3", Controllers.pick(paths, emptyList(), "a600000.dwc3", journal.controller()))
+        assertEquals("", Journal(dir) { "boot-2" }.controller())
+        dir.deleteRecursively()
+    }
+
     @Test fun aRestartInTheMiddleOfATestIsRemembered() {
         val dir = Files.createTempDirectory("plugas").toFile()
         val before = Journal(dir) { "boot-1" }

@@ -19,6 +19,7 @@ class Scanner(private val paths: Paths, private val journal: Journal, private va
         journal.absorbCrash()
         if (configFs) probe(gadgets, probes, errors)
         val now = if (configFs) readGadgets() else emptyList()
+        now.firstOrNull { it.name != GadgetController.NAME && it.controller.isNotEmpty() }?.let { journal.rememberController(it.controller) }
         return ScanReport(
             kernel = GadgetFs.read(File("/proc/sys/kernel/osrelease")),
             selinux = when (GadgetFs.read(File("/sys/fs/selinux/enforce"))) {
@@ -125,10 +126,10 @@ object Controllers {
      * The controller the phone itself uses wins. Some kernels also list a software-only dummy
      * controller, and a gadget bound to that one never reaches the computer.
      */
-    fun pick(paths: Paths, gadgets: List<GadgetInfo>, hint: String): String? {
+    fun pick(paths: Paths, gadgets: List<GadgetInfo>, vararg hints: String): String? {
         val names = GadgetFs.list(paths.controllers).map { it.name }
         gadgets.firstOrNull { it.controller in names && it.controller.isNotEmpty() }?.let { return it.controller }
-        if (hint in names) return hint
+        hints.firstOrNull { it in names }?.let { return it }
         return names.firstOrNull { !it.startsWith("dummy") } ?: names.firstOrNull()
     }
 }
@@ -142,6 +143,7 @@ class Journal(private val dir: File, private val bootId: () -> String = ::kernel
     private val crashed get() = File(dir, "crashed-probes")
     private val session get() = File(dir, "session")
     private val failure get() = File(dir, "last-failure")
+    private val port get() = File(dir, "controller")
 
     init {
         dir.mkdirs()
@@ -161,6 +163,14 @@ class Journal(private val dir: File, private val bootId: () -> String = ::kernel
     fun endSession() {
         session.delete()
     }
+
+    /** The controller that the phone's own gadget was last seen on, for phones that have several. */
+    fun rememberController(name: String) {
+        if (controller() != name) save(port, bootId() + "\n" + name)
+    }
+
+    /** Empty after a restart: the names may have changed. */
+    fun controller(): String = GadgetFs.read(port).lines().let { if (it.size == 2 && it[0] == bootId()) it[1] else "" }
 
     /** Turns notes from an earlier boot into lasting ones. */
     fun absorbCrash() {

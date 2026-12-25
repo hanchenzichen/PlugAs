@@ -22,8 +22,8 @@ object Texts {
 
     const val APP = "PlugAs"
     val UNTESTED get() = say(
-        "测试版：代码只在虚拟机里跑过，还没有在真手机上测试过。先用不重要的电脑和文件试。",
-        "Test version: the code has only run in a virtual machine, never on a real phone. Try it with a computer and files that don't matter.",
+        "测试版：代码只在电脑上测试过，还没有在真手机上测试过。先用不重要的电脑和文件试。",
+        "Test version: the code has only been tested on a computer, never on a real phone. Try it with a computer and files that don't matter.",
     )
     val UNTESTED_SHORT get() = say("测试版，还没在真手机上测过", "Test version, not yet tried on a real phone")
 

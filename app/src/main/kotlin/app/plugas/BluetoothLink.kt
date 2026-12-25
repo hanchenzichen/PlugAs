@@ -111,7 +111,7 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
     fun hosts(): List<Host> = guarded(emptyList()) {
         adapter?.bondedDevices.orEmpty().mapNotNull { d ->
             typeOf(d.bluetoothClass)?.let { Host(d.address, d.name ?: d.address.takeLast(5), it) }
-        }.sortedWith(compareBy({ it.type }, { it.name }))
+        }.sortedBy { it.name }.sortedBy { it.type }
     }
 
     /** Null for headphones, keyboards and the like. */
@@ -272,7 +272,7 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
             }
         }
 
-        override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
+        override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray?) {
             onInterruptData(device, id, data)
             guarded(false) { service?.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS) }
         }
@@ -282,8 +282,8 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
         }
 
         /** The only thing a computer tells a keyboard: which lights are on. */
-        override fun onInterruptData(device: BluetoothDevice, id: Byte, data: ByteArray) {
-            if (id.toInt() != WirelessHid.KEYBOARD_ID || data.isEmpty()) return
+        override fun onInterruptData(device: BluetoothDevice, id: Byte, data: ByteArray?) {
+            if (id.toInt() != WirelessHid.KEYBOARD_ID || data == null || data.isEmpty()) return
             val on = data[0].toInt() and CAPS_LIGHT != 0
             if (on != caps) lights.offer(System.nanoTime())
             caps = on

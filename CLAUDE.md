@@ -45,4 +45,5 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 ## Before handing over
 Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (`LAB_PART=wireless` for Bluetooth alone), review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
+After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

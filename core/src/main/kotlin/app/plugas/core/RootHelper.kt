@@ -250,17 +250,24 @@ class RootHelper(
     private fun watchState() {
         var last = ""
         while (running) {
-            val state = controller.state()
-            // Without a state file there is nothing to wait for, so sending has to be allowed.
-            hostReady = state == READY || state == GadgetController.STATE_UNKNOWN
-            for (c in synchronized(channels) { channels.values.toList() }) c.checkStall()
-            if (state != last) {
-                last = state
-                event(Wire.EVENT_STATE, Wire.text(state))
+            try {
+                last = lookAtState(last)
+            } catch (e: RuntimeException) {
+                // This also ends trials, so it has to go on whatever happens.
+                log("state: $e")
             }
-            if (trialEnd != null) endTrial()
             Thread.sleep(300)
         }
+    }
+
+    private fun lookAtState(last: String): String {
+        val state = controller.state()
+        // Without a state file there is nothing to wait for, so sending has to be allowed.
+        hostReady = state == READY || state == GadgetController.STATE_UNKNOWN
+        for (c in synchronized(channels) { channels.values.toList() }) c.checkStall()
+        if (state != last) event(Wire.EVENT_STATE, Wire.text(state))
+        if (trialEnd != null) endTrial()
+        return state
     }
 
     private fun event(type: Int, body: ByteArray) {

@@ -355,6 +355,19 @@ object LabTest : HelperClient.Listener {
             File(config, "g1/configs/b.1/f1").delete(); process.destroyForcibly(); until("watchdog", 20000) { if (udc("g1") == "dummy_udc.0") true else null }
             c = start()
         }
+        check("something nobody thought of goes wrong halfway: the port comes back") {
+            fun broken(exec: Exec, dog: (File, File?, String) -> Watchdog) =
+                Journal(state).let { GadgetController(Paths(state = state, media = media), it, Scanner(Paths(state = state, media = media), it) {}, { "" }, exec, dog) { l -> println("    log: $l") } }
+            for (g in listOf(
+                broken({ throw IllegalStateException("surprise") }, Watchdog::start),
+                broken({ "" }, { _, _, _ -> throw IOException("no shell") }),
+            )) {
+                val e = runCatching { g.plug(PlugRequest(setOf(DeviceKind.SERIAL))) }.exceptionOrNull()
+                println("    $e"); expect(e is PlugException) { "$e" }
+                expect(udc("g1") == "dummy_udc.0" && picture("g1") == before && clean()) { "not restored" }
+                expect(!File(state, "session").exists()) { "looks like a crash" }
+            }
+        }
         check("ten quick switches in a row") {
             repeat(10) { c.plug(PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))); c.send(DeviceKind.KEYBOARD, KeyboardReport.press(0, 4)); c.unplug() }
             expect(udc("g1") == "dummy_udc.0" && picture("g1") == before) { "not restored" }

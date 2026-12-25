@@ -53,7 +53,7 @@ class GadgetController(
         if (hasLeftovers()) recover()
 
         val gadgets = scanner.readGadgets()
-        val controller = Controllers.pick(paths, gadgets, controllerHint())
+        val controller = pickController(gadgets)
             ?: throw PlugException(PlugError.NO_CONTROLLER, paths.controllers.path)
         val system = gadgets.firstOrNull { it.controller == controller }?.name.orEmpty()
 
@@ -64,9 +64,17 @@ class GadgetController(
             throw PlugException(PlugError.BUILD_FAILED, e.message.orEmpty(), e)
         }
 
+        if (system.isNotEmpty()) journal.rememberController(controller)
         journal.beginSession(request.kinds.joinToString(",") { it.name })
         val systemDir = if (system.isEmpty()) null else File(paths.gadgets, system)
-        watchdog = startWatchdog(ours, systemDir, controller)
+        watchdog = try {
+            startWatchdog(ours, systemDir, controller)
+        } catch (e: IOException) {
+            // Without the safety net nothing is switched.
+            GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+            journal.endSession()
+            throw PlugException(PlugError.BUILD_FAILED, e.message.orEmpty(), e)
+        }
         try {
             if (systemDir != null) {
                 try {
@@ -82,7 +90,9 @@ class GadgetController(
             }
             val nodes = findNodes(request.kinds)
             return Plugged(request, controller, system, nodes).also { plugged = it }
-        } catch (e: PlugException) {
+        } catch (failure: Exception) {
+            // Whatever it was, foreseen or not, the phone must not be left without its own USB.
+            val e = failure as? PlugException ?: PlugException(PlugError.INTERNAL, failure.toString(), failure)
             log("plug failed, going back: ${e.message}")
             val restored = try {
                 restore(system, controller)
@@ -122,7 +132,7 @@ class GadgetController(
         if (plugged != null) return true
         if (!hasLeftovers() && systemConnected()) return true
         val gadgets = scanner.readGadgets()
-        val controller = Controllers.pick(paths, gadgets, controllerHint()) ?: return false
+        val controller = pickController(gadgets) ?: return false
         GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
         if (systemConnected()) return true
         // Android always calls its own gadget g1; fall back to one that is ready to connect.
@@ -132,6 +142,9 @@ class GadgetController(
         askAndroid()
         return waitFor(SYSTEM_TRIES) { systemConnected() }
     }
+
+    private fun pickController(gadgets: List<GadgetInfo>) =
+        Controllers.pick(paths, gadgets, controllerHint(), journal.controller())
 
     fun hasLeftovers(): Boolean = plugged == null && GadgetFs.inUse(ours)
 

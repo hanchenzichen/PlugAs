@@ -81,7 +81,10 @@ grep -q '^api ok' "$work/api.log"
 echo "dex"
 dalvik-exchange --dex --min-sdk-version="$minSdk" --output="$work/dex/classes.dex" "$work/small.jar" 2>&1 | grep -v 'Picked up' || true
 # Code that only R8 could translate would crash on the phone, so refuse to build it.
-if dexdump -d "$work/dex/classes.dex" | grep -qE 'invoke-(custom|polymorphic)'; then echo "invokedynamic left in the code" >&2; exit 1; fi
+# Through a file: a pipe that grep closes early counts as failed, and the bad code slips through.
+dexdump -d "$work/dex/classes.dex" > "$work/dex.txt"
+[ -s "$work/dex.txt" ]
+if grep -E 'invoke-(custom|polymorphic)' "$work/dex.txt"; then echo "invokedynamic left in the code" >&2; exit 1; fi
 (cd "$work/dex" && zip -q "$work/base.apk" classes.dex)
 
 echo "sign"
