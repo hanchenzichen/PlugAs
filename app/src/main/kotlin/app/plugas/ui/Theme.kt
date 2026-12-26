@@ -261,6 +261,7 @@ private val icons = mapOf(
     DeviceKind.SOUND_CARD to R.drawable.ic_graphic_eq,
     DeviceKind.WEBCAM to R.drawable.ic_videocam,
     DeviceKind.SECURITY_KEY to R.drawable.ic_key,
-    DeviceKind.SMART_CARD to R.drawable.ic_contactless,
+    DeviceKind.SMART_CARD to R.drawable.ic_card,
+    DeviceKind.NFC_TAG to R.drawable.ic_contactless,
     DeviceKind.PRINTER to R.drawable.ic_print,
 )

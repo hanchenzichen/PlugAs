@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">PlugAs</string>
+    <!-- Shown by Android's NFC settings. -->
+    <string name="touch_tag">PlugAs tag: a card or a link</string>
+    <string name="touch_key">PlugAs security key</string>
 </resources>

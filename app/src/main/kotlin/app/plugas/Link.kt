@@ -15,7 +15,7 @@ import app.plugas.core.ScanReport
 import java.io.File
 
 /** How the phone reaches the other end. */
-enum class Way { USB, BLUETOOTH, DIRECT }
+enum class Way { USB, BLUETOOTH, DIRECT, NFC }
 
 /** What is known about the other end. */
 enum class LinkState { WAITING, NEGOTIATING, CONNECTED, SLEEPING, UNKNOWN }

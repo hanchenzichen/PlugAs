@@ -19,6 +19,8 @@ import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
 import app.plugas.core.Wire
+import app.plugas.core.key.Ctap
+import app.plugas.core.key.KeyHid
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -47,6 +49,20 @@ object Engine : ScreenLink.Events {
     /** The phone's loudspeaker and microphone for the computer. */
     val sound by lazy { SoundBox(app, { onLog("sound: $it") }, { main.post { changed() } }) { send(DeviceKind.SOUND_CARD, it) } }
 
+    /** The sign-ins kept on this phone. */
+    val keys: KeySafe by lazy {
+        KeySafe(app, { onLog("key: $it") }) {
+            main.post {
+                PlugService.call(app, keys.ask.takeIf { away })
+                lookAtTouch()
+                changed()
+            }
+        }
+    }
+
+    /** Between the computer and [keys], while this phone is a security key. */
+    @Volatile private var keyWire: KeyHid? = null
+
     /** What the computer sees of the phone's camera. */
     val feed by lazy { Feed(app) { send(DeviceKind.WEBCAM, it) } }
     private lateinit var bluetooth: BluetoothLink
@@ -72,7 +88,16 @@ object Engine : ScreenLink.Events {
         Way.USB -> usb
         Way.BLUETOOTH -> bluetooth
         Way.DIRECT -> checkNotNull(screen)
+        Way.NFC -> touch
     }
+
+    /** Being touched, as a tag or as a security key. */
+    lateinit var touch: TouchLink
+        private set
+
+    /** How often the tag was read since it is in use. */
+    var given = 0
+        private set
 
     /** The phone as a second screen. Null where that can't be. */
     var screen: ScreenLink? = null
@@ -116,6 +141,12 @@ object Engine : ScreenLink.Events {
     fun init(context: Application) {
         app = context
         bluetooth = BluetoothLink(context, this)
+        touch = TouchLink(context, this, { keys }) {
+            main.post {
+                given++
+                changed()
+            }
+        }
         usb = UsbLink(context, this) { state, detail ->
             main.post {
                 root = state
@@ -171,7 +202,10 @@ object Engine : ScreenLink.Events {
         serialText.setLength(0)
         serialDecoder = Utf8Stream()
         stalled = false
+        given = 0
         guest = null
+        // The computer may ask before plugging in is over, so whoever answers has to be there first.
+        if (by == Way.USB && DeviceKind.SECURITY_KEY in request.kinds) keyWire = KeyHid(Ctap(keys)) { usb.send(DeviceKind.SECURITY_KEY, it) }
         run({
             try {
                 link.plug(request)
@@ -189,8 +223,14 @@ object Engine : ScreenLink.Events {
                 if (host.isNotEmpty()) connect(host)
             } else {
                 phase = Phase.IDLE
+                closeKey()
             }
         }
+    }
+
+    private fun closeKey() {
+        keyWire?.close()
+        keyWire = null
     }
 
     /** Android gives an app no reason. With root its own log may have one. */
@@ -261,6 +301,8 @@ object Engine : ScreenLink.Events {
     /** A second screen out of sight is no use, and nothing should listen that nobody sees. A short look elsewhere is fine. */
     fun outOfSight(gone: Boolean) {
         away = gone
+        lookAtTouch()
+        if (keyWire != null) PlugService.call(app, keys.ask.takeIf { gone })
         main.removeCallbacks(leaveScreen)
         main.removeCallbacks(rest)
         if (gone && phase == Phase.PLUGGED && way == Way.DIRECT) main.postDelayed(leaveScreen, AWAY_MS)
@@ -269,10 +311,16 @@ object Engine : ScreenLink.Events {
 
     private var away = false
 
+    /** Out of sight a touch finds nothing. Android's question for the finger may cover this app, though, and that is no leaving. */
+    private fun lookAtTouch() {
+        val seen = !away || phase == Phase.PLUGGED && way == Way.NFC && keys.ask?.signer != null
+        if (seen != TouchLink.seen) TouchLink.seen = seen
+    }
+
     /** Nothing of ours runs as root while the app is out of sight and nothing is plugged in. */
     private val rest = object : Runnable {
         override fun run() {
-            if (!away || phase == Phase.PLUGGED && way != Way.BLUETOOTH) return
+            if (!away || phase == Phase.PLUGGED && (way == Way.USB || way == Way.DIRECT)) return
             // What is still being done comes first. Then this is looked at again.
             if (isBusy) main.postDelayed(this, REST_MS) else worker.execute { usb.rest() }
         }
@@ -353,6 +401,7 @@ object Engine : ScreenLink.Events {
         linkState = LinkState.WAITING
         PlugService.stop()
         sound.stop()
+        closeKey()
         if (away) main.postDelayed(rest, REST_MS)
     }
 
@@ -401,6 +450,8 @@ object Engine : ScreenLink.Events {
         main.post {
             // The cable goes on reporting while Bluetooth is in use.
             if (way != this.way) return@post
+            // Pulled out in the middle of a question: nobody waits for the answer any more.
+            if (linkState == LinkState.CONNECTED && state == LinkState.WAITING) keyWire?.reset()
             linkState = state
             if (state == LinkState.CONNECTED) {
                 stalled = false
@@ -413,6 +464,7 @@ object Engine : ScreenLink.Events {
     override fun onData(kind: DeviceKind, data: ByteArray) {
         // Sound can't wait for whatever the screens are doing.
         if (kind == DeviceKind.SOUND_CARD) return sound.heard(data)
+        if (kind == DeviceKind.SECURITY_KEY) return keyWire?.heard(data) ?: Unit
         main.post {
             if (kind == DeviceKind.WEBCAM) {
                 feed.ask(PictureSize.parse(Wire.decodeText(data)))

@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -49,6 +50,7 @@ class PlugService : Service() {
             Way.USB -> R.drawable.ic_usb
             Way.BLUETOOTH -> R.drawable.ic_bluetooth
             Way.DIRECT -> R.drawable.ic_tv
+            Way.NFC -> R.drawable.ic_contactless
         }
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(sign)
@@ -71,7 +73,20 @@ class PlugService : Service() {
     companion object {
         private const val CHANNEL = "plugged"
         private const val ID = 1
+        private const val ASKING = "asking"
+        private const val ASKS = 2
         private var running: PlugService? = null
+
+        /** The computer has a question and the app is out of sight. Null once that is over. */
+        fun call(context: Context, ask: KeySafe.Ask?) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (ask == null) return manager.cancel(ASKS)
+            manager.createNotificationChannel(NotificationChannel(ASKING, Texts.KEY_CHANNEL, NotificationManager.IMPORTANCE_HIGH))
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            manager.notify(ASKS, Notification.Builder(context, ASKING)
+                .setSmallIcon(R.drawable.ic_key).setContentTitle(Texts.keyAsk(ask.why)).setContentText(ask.site)
+                .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build())
+        }
 
         /** Not Context.stopService: Android punishes stopping a service before its notification is up. */
         fun stop() {

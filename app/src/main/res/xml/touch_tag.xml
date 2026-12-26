@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/touch_tag" android:requireDeviceUnlock="true">
+    <aid-group android:category="other" android:description="@string/touch_tag">
+        <aid-filter android:name="D2760000850101" />
+    </aid-group>
+</host-apdu-service>

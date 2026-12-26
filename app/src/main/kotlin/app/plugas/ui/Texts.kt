@@ -57,11 +57,13 @@ object Texts {
         Way.USB -> say("正在切换 USB", "Switching USB")
         Way.BLUETOOTH -> say("正在打开蓝牙键鼠", "Getting Bluetooth ready")
         Way.DIRECT -> say("正在打开副屏", "Opening the second screen")
+        Way.NFC -> say("正在打开 NFC", "Getting NFC ready")
     }
     fun closing(way: Way) = when (way) {
         Way.USB -> say("正在恢复 USB", "Giving USB back")
         Way.BLUETOOTH -> say("正在断开蓝牙", "Disconnecting Bluetooth")
         Way.DIRECT -> say("正在关掉副屏", "Closing the second screen")
+        Way.NFC -> say("正在停止", "Stopping")
     }
 
     // Start screen
@@ -105,7 +107,7 @@ object Texts {
             "Nothing proves that this phone has room for a second USB device. Phones without room restart at the next cable once a second one was tried. So PlugAs leaves its USB alone.\n\nThe second screen and Bluetooth are not affected.",
         )
         Reason.USB_RESTARTED -> USB_RESTARTED_BODY
-        Reason.OLD_ANDROID, Reason.NO_DIRECT, Reason.USB_UNTRIED -> say("${reason(r)}。", "${reason(r)}.")
+        Reason.OLD_ANDROID, Reason.BEFORE_ANDROID_11, Reason.NO_NFC, Reason.NO_DIRECT, Reason.USB_UNTRIED -> say("${reason(r)}。", "${reason(r)}.")
         else -> say("${reason(r)}，这是手机厂商定的，App 改不了。", "${reason(r)}. That is up to the maker, and no app can change it.")
     }
 
@@ -296,6 +298,7 @@ object Texts {
         Way.USB -> say("手机正在当别的 USB 设备", "The phone is another USB device")
         Way.BLUETOOTH -> say("手机正在当蓝牙键鼠", "The phone is a Bluetooth device")
         Way.DIRECT -> say("手机正在当副屏", "The phone is a second screen")
+        Way.NFC -> say("等人来碰", "Waiting for a touch")
     }
     val NOTIFICATION_WIRELESS_TEXT get() = say("用完点“断开”", "Tap Disconnect when you're done")
     val NOTIFICATION_TEXT get() = say("用完点“断开”，USB 调试和传文件就回来", "Unplug to get USB debugging and file transfer back")
@@ -401,6 +404,62 @@ object Texts {
     val WEBCAM_ZOOM get() = say("放大", "Zoom")
 
     // Sound card
+    val WAY_NFC get() = say("碰一碰", "Touch")
+    val OVER_NFC get() = say("碰一碰，不用 root", "By touch, no root needed")
+    val KEY_WAYS get() = say("电脑用 USB 线。带 NFC 的手机或读卡器，碰一碰就行。", "A computer takes the cable. A phone or a reader with NFC takes a touch.")
+    val NFC_OFF_TITLE get() = say("先打开 NFC", "Turn on NFC first")
+    val STOP get() = say("停止", "Stop")
+    val LEAVE_TOUCH get() = say("别人再碰就没反应了。", "Touching does nothing after that.")
+    val TOUCH_WAITING get() = say("等人来碰", "Waiting for a touch")
+    val TOUCHED get() = say("碰上了，先别拿开", "Touching, hold still")
+    val TAG_LINK get() = say("网址", "Link")
+    val TAG_CARD get() = say("名片", "Card")
+    val TAG_LINK_HINT get() = say("网址或电话，例如 example.com", "A link or number, like example.com")
+    val TAG_NAME get() = say("名字", "Name")
+    val TAG_PHONE get() = say("电话", "Phone")
+    val TAG_MAIL get() = say("邮箱", "Email")
+    val TAG_WORK get() = say("公司", "Company")
+    val TAG_SITE get() = say("主页", "Website")
+    val TAG_ONLY get() = say("只给出你写在这里的，不会读通讯录。", "Only what you write here is given away. Your contacts are never read.")
+    val TAG_IPHONE get() = say("iPhone 不认名片，只会打开主页，没写主页就拨电话或写邮件。", "An iPhone knows no cards. It opens the website, or else calls or writes.")
+    val TAG_START get() = say("开始", "Start")
+    val TAG_BAD get() = say("这里不对", "Something is wrong here")
+    val TAG_EMPTY get() = say("先写点什么", "Write something first")
+    val TAG_HOLD get() = say("让对方亮屏，两台手机背靠背", "The other phone's screen on, back to back")
+    fun tagGiven(n: Int) = if (n == 1) say("已经给出去了", "Given away") else say("已经给出去 $n 次", "Given away $n times")
+    val KEY_TOUCH_HOW get() = say("在对方那里选“安全密钥”，再把两台设备贴在一起，按完指纹再拿开。", "Pick a security key there, hold the two together, and keep them so until after the finger.")
+    val KEY_IDLE get() = say("等电脑来问", "Waiting for the computer")
+    val KEY_HOW get() = say("在网站的安全设置里添加“安全密钥”，以后用它登录。", "Add a security key in a website's security settings, then sign in with it.")
+    val KEY_ONLY_HERE get() = say(
+        "只存在这台手机里，没有备份。换手机、卸载 App 或关掉锁屏密码，它们就没了。每个账号请另留一种登录方式。",
+        "They exist on this phone only, without a backup. A new phone, removing the app or turning off the screen lock ends them. Keep another way to sign in for every account.",
+    )
+    val KEY_KEEP_ANOTHER get() = say("只存在这台手机里，没有备份。请给这个账号另留一种登录方式。", "It exists on this phone only, without a backup. Keep another way to sign in to this account.")
+    val KEY_LIST get() = say("存着的登录", "Kept sign-ins")
+    val KEY_DEAD get() = say("用不了了：锁屏密码关过", "No longer works: the screen lock was off")
+    val KEY_REFUSE get() = say("不是我", "Not me")
+    val KEY_NOT_YOU get() = say("网址不对，或者不是你在登录，就点“不是我”。", "If the address is wrong or this isn't you, tap Not me.")
+    val KEY_DELETE get() = say("删除", "Delete")
+    fun keyDelete(site: String) = say("删除 $site 的登录？", "Delete the sign-in for $site?")
+    val KEY_DELETE_BODY get() = say("删掉就找不回来。先到网站上去掉这把密钥，或者确认还有别的登录方式。", "It can't be brought back. First remove this key on the website, or make sure you have another way in.")
+    fun keyAsk(why: app.plugas.KeySafe.Why) = when (why) {
+        app.plugas.KeySafe.Why.MAKE -> say("要在手机里存一个登录", "Wants to keep a sign-in here")
+        app.plugas.KeySafe.Why.USE -> say("要登录", "Wants to sign in")
+        app.plugas.KeySafe.Why.SELECT -> say("电脑想用这台手机", "The computer wants to use this phone")
+        app.plugas.KeySafe.Why.ALREADY -> say("这里已经存过了", "Already kept here")
+        app.plugas.KeySafe.Why.NOTHING -> say("手机里没有它的登录", "No sign-in for this here")
+    }
+    fun keyGo(why: app.plugas.KeySafe.Why) = when (why) {
+        app.plugas.KeySafe.Why.MAKE -> say("存下来", "Keep it")
+        app.plugas.KeySafe.Why.USE -> say("登录", "Sign in")
+        app.plugas.KeySafe.Why.SELECT -> say("用这台", "Use this one")
+        app.plugas.KeySafe.Why.ALREADY, app.plugas.KeySafe.Why.NOTHING -> say("知道了", "OK")
+    }
+    val KEY_WHICH get() = say("用哪个账号？", "Which account?")
+    val KEY_NO_NAME get() = say("没有名字的账号", "An account without a name")
+    val KEY_CHANNEL get() = say("电脑要登录", "Sign-in requests")
+    val KEY_LOCK_TITLE get() = say("先给手机设锁屏密码", "Set a screen lock first")
+    val KEY_LOCK_BODY get() = say("每次登录都要用指纹或锁屏密码确认是你。没有锁屏，谁拿到手机都能登录你的账号。", "Every sign-in is confirmed with your fingerprint or screen lock. Without one, whoever has the phone could get into your accounts.")
     val SOUND_SPEAKER get() = say("音箱", "Loudspeaker")
     val SOUND_SPEAKER_IDLE get() = say("在电脑的声音输出里选 PlugAs 或 Source/Sink", "Pick PlugAs or Source/Sink as the computer's sound output")
     val SOUND_PLAYING get() = say("正在放电脑的声音", "Playing the computer's sound")
@@ -568,6 +627,7 @@ object Texts {
         DeviceKind.SOUND_CARD -> say("音箱和麦克风", "Sound card")
         DeviceKind.WEBCAM -> say("摄像头", "Webcam")
         DeviceKind.SECURITY_KEY -> say("安全密钥", "Security key")
+        DeviceKind.NFC_TAG -> say("NFC 标签", "NFC tag")
         DeviceKind.SMART_CARD -> say("读卡器", "Card reader")
         DeviceKind.PRINTER -> say("打印机", "Printer")
     }
@@ -582,7 +642,8 @@ object Texts {
         DeviceKind.SERIAL -> say("调试用，互发文字", "Text both ways, for debugging")
         DeviceKind.NETWORK -> say("把手机的网络分给电脑", "The phone's internet for the computer")
         DeviceKind.MIDI -> say("在编曲软件里弹琴", "Play in your music software")
-        DeviceKind.SECURITY_KEY -> say("登录网站用", "For sign-ins on websites")
+        DeviceKind.SECURITY_KEY -> say("登录网站时按手机上的指纹", "Sign in to websites with the phone's fingerprint")
+        DeviceKind.NFC_TAG -> say("碰一下，名片或网址就过去", "A touch gives your card or a link")
         DeviceKind.SMART_CARD -> say("接触式智能卡", "For smart cards")
         DeviceKind.PRINTER -> say("接住电脑打印的内容", "Catches what the computer prints")
         else -> ""
@@ -601,6 +662,8 @@ object Texts {
         Reason.USB_RESTARTED -> say("USB 先停用了", "USB is off for now")
         Reason.NO_DIRECT -> say("这台设备没有 Wi-Fi 直连", "This device has no Wi-Fi Direct")
         Reason.OLD_ANDROID -> say("要安卓 13 以上", "Takes Android 13 or newer")
+        Reason.NO_NFC -> say("这台设备没有 NFC", "This device has no NFC")
+        Reason.BEFORE_ANDROID_11 -> say("要安卓 11 以上", "Takes Android 11 or newer")
         Reason.PROBE_FAILED -> say("检测时内核报错，不确定能不能用", "The kernel reported an error, so it may not work")
     }
 
@@ -655,6 +718,7 @@ object Texts {
         PlugError.WIFI_BUSY -> say("别的 App 正在用 Wi-Fi 直连，先关掉它，例如投屏或互传。", "Another app is using Wi-Fi Direct. Close it first, for example casting or file sharing.")
         PlugError.WIFI_FAILED -> say("Wi-Fi 直连打不开。关掉热点，把 Wi-Fi 关开一次再试。", "Wi-Fi Direct didn't start. Turn the hotspot off, and Wi-Fi off and on, then try again.")
         PlugError.SCREEN_REFUSED -> say("这台手机的系统不让当无线显示器。Wi-Fi 没有变化。把诊断报告发来能帮上忙。", "This phone's system refuses to be a wireless display. Wi-Fi is unchanged. A diagnostic report would help.")
+        PlugError.NFC_OFF -> say("NFC 没有打开。", "NFC is off.")
         PlugError.SCREEN_LOST -> say("副屏断了：Wi-Fi 被关掉，或者后台程序被系统关了。", "The second screen ended: Wi-Fi was turned off, or the system closed the helper.")
         PlugError.SCREEN_NO_PICTURE -> say("这台手机放不出电脑发来的画面。把诊断报告发来能帮上忙。", "This phone can't show what the computer sends. A diagnostic report would help.")
         PlugError.SCREEN_AWAY -> say("离开副屏超过 1 分钟，已经断开。", "The second screen was out of sight for a minute, so it was closed.")

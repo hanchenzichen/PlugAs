@@ -313,4 +313,13 @@ class CoreTest {
         assertEquals("", after.lastFailure())
         dir.deleteRecursively()
     }
+
+    @Test fun `a computer that asks for a report is told that nothing is pressed, and how many fingers fit`() {
+        for (kind in DeviceKind.values()) for ((number, data) in HidDescriptors.answers(kind)) {
+            assertTrue("$kind", data.size in 1..64)
+            if (number != 0) assertEquals("$kind", number, data[0].toInt())
+        }
+        assertEquals(listOf(2, 5), HidDescriptors.answers(DeviceKind.TOUCHSCREEN).getValue(HidDescriptors.TOUCH_ID_LIMIT).map { it.toInt() })
+        assertTrue(HidDescriptors.answers(DeviceKind.KEYBOARD).getValue(0).all { it.toInt() == 0 })
+    }
 }

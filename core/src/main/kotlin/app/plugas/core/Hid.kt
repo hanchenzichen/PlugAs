@@ -56,6 +56,14 @@ object HidDescriptors {
     /** Both in one function, to save HID slots. */
     val POINTER = pointer(POINTER_ID_MOUSE, POINTER_ID_CONSUMER)
 
+    /** A FIDO security key: packets of 64 bytes both ways. */
+    val SECURITY_KEY = bytes(
+        0x06, 0xD0, 0xF1, 0x09, 0x01, 0xA1, 0x01, // FIDO Alliance, U2F HID Authenticator Device, Application
+        0x09, 0x20, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x81, 0x02, // to the computer
+        0x09, 0x21, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x91, 0x02, // from the computer
+        0xC0
+    )
+
     const val GAMEPAD_REPORT_LENGTH = 7
 
     /** 16 buttons, a hat switch and four 8-bit axes. */
@@ -93,9 +101,9 @@ object HidDescriptors {
     )
 
     /**
-     * A touch screen for five fingers. Windows asks the device how many fingers it takes, and
-     * older kernels (5.15 and 6.8 among them) can only answer that with zeros, so expect it to work with Linux and
-     * Android on the other end and to need a phone test with Windows.
+     * A touch screen for five fingers. Windows asks the device how many fingers it takes. Newer kernels
+     * give the answer in [answers]; older ones (5.15 and 6.8 among them) can only say zero, so expect it to work
+     * with Linux and Android on the other end and to need a phone test with Windows.
      */
     val TOUCH = bytes(0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x85, TOUCH_ID) + // Touch Screen, Application
         (1..TOUCH_FINGERS).fold(ByteArray(0)) { all, _ -> all + FINGER } +
@@ -107,6 +115,20 @@ object HidDescriptors {
             0x85, TOUCH_ID_LIMIT, 0x09, 0x55, 0xB1, 0x02, // most fingers at once
             0xC0,
         )
+
+    /** What a computer gets that asks for a report instead of waiting for one, by its number: nothing pressed, and the most fingers at once. */
+    fun answers(kind: DeviceKind): Map<Int, ByteArray> = when (kind) {
+        DeviceKind.KEYBOARD, DeviceKind.SCANNER -> mapOf(0 to ByteArray(8))
+        DeviceKind.MOUSE -> mapOf(
+            0 to ByteArray(1), // Nobody should ask for this one, but then nobody waits either.
+            POINTER_ID_MOUSE to bytes(POINTER_ID_MOUSE, 0, 0, 0, 0, 0),
+            POINTER_ID_CONSUMER to bytes(POINTER_ID_CONSUMER, 0, 0),
+        )
+        DeviceKind.GAMEPAD -> mapOf(0 to ByteArray(GAMEPAD_REPORT_LENGTH))
+        DeviceKind.TOUCHSCREEN -> mapOf(0 to ByteArray(1), TOUCH_ID to TouchState.RELEASE, TOUCH_ID_LIMIT to bytes(TOUCH_ID_LIMIT, TOUCH_FINGERS))
+        DeviceKind.SECURITY_KEY -> mapOf(0 to ByteArray(64))
+        else -> emptyMap()
+    }
 }
 
 object Mod {

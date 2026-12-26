@@ -30,7 +30,12 @@ import app.plugas.core.WirelessHid
 class Devices(private val host: MainActivity) {
     private val kit = host.kit
 
-    fun verdict(kind: DeviceKind, report: ScanReport): Verdict = if (kind == DeviceKind.SCREEN) screen() else Compatibility.verdict(kind, report)
+    fun verdict(kind: DeviceKind, report: ScanReport): Verdict = when {
+        kind == DeviceKind.SCREEN -> screen()
+        kind == DeviceKind.NFC_TAG -> if (Engine.touch.isPossible) Verdict(Support.YES) else Verdict(Support.NO, Reason.NO_NFC)
+        kind == DeviceKind.SECURITY_KEY && Build.VERSION.SDK_INT < 30 -> Verdict(Support.NO, Reason.BEFORE_ANDROID_11)
+        else -> Compatibility.verdict(kind, report)
+    }
 
     /** Has nothing to do with the kernel. */
     private fun screen() = when {
@@ -44,6 +49,9 @@ class Devices(private val host: MainActivity) {
 
     /** Can be used over Bluetooth, as far as is known. */
     fun wireless(kind: DeviceKind) = kind in WirelessHid.kinds && hasAir
+
+    /** Can be used by touching, which takes neither root nor a cable. */
+    fun touching(kind: DeviceKind) = Engine.touch.isPossible && (kind == DeviceKind.NFC_TAG || kind == DeviceKind.SECURITY_KEY && Build.VERSION.SDK_INT >= 30)
 
     private val hasAir get() = Engine.radio != Radio.NONE && Engine.radio != Radio.CLOSED
 
@@ -102,9 +110,9 @@ class Devices(private val host: MainActivity) {
     }
 
     /** Not only over a way that nobody has tried yet, or that was refused. */
-    fun sure(kind: DeviceKind, report: ScanReport) = wired(kind, report) || wireless(kind) && host.store.air == true
+    fun sure(kind: DeviceKind, report: ScanReport) = wired(kind, report) || touching(kind) || wireless(kind) && host.store.air == true
 
-    fun works(kind: DeviceKind, report: ScanReport) = wired(kind, report) || wireless(kind)
+    fun works(kind: DeviceKind, report: ScanReport) = wired(kind, report) || touching(kind) || wireless(kind)
 
     /** What works on this phone comes first. */
     fun sorted(category: Category, report: ScanReport) =
@@ -115,6 +123,7 @@ class Devices(private val host: MainActivity) {
     fun note(kind: DeviceKind, report: ScanReport): String {
         val v = verdict(kind, report)
         return when {
+            v.support == Support.NO && touching(kind) -> Texts.OVER_NFC
             v.support == Support.NO && wireless(kind) -> when (host.store.air) {
                 true -> Texts.OVER_BLUETOOTH
                 false -> Texts.BT_FAILED
@@ -167,6 +176,12 @@ class Devices(private val host: MainActivity) {
         when {
             Engine.isBusy -> Unit
             way(kind, report) == Way.BLUETOOTH -> air(kind)
+            touching(kind) && (v.support == Support.NO || kind == DeviceKind.NFC_TAG) -> touch(kind)
+            // Both ways are open, and only the user knows what is at the other end.
+            touching(kind) -> host.ask(
+                Texts.name(kind), Texts.KEY_WAYS, null,
+                Choice(Texts.WAY_USB) { plug(kind, report) }, Choice(Texts.WAY_NFC) { touch(kind) }, Choice(Texts.CANCEL),
+            )
             // Some phones have a camera mode of their own where ours can't work. Older ones have no such setting.
             v.support == Support.NO && kind == DeviceKind.WEBCAM && Build.VERSION.SDK_INT >= 34 && v.reason != Reason.USB_UNTRIED -> explainSystem(kind)
             v.support == Support.NO -> explain(Texts.cant(kind), v.reason)
@@ -176,6 +191,12 @@ class Devices(private val host: MainActivity) {
             HomeScreen.needsImage(setOf(kind)) -> host.open(ImageScreen(host, setOf(kind)))
             else -> plug(kind, report)
         }
+    }
+
+    fun touch(kind: DeviceKind) {
+        if (Engine.isBusy) return
+        host.prefer = kind
+        if (kind == DeviceKind.NFC_TAG) host.open(TagScreen(host)) else host.goTouch(kind)
     }
 
     private fun plug(kind: DeviceKind, report: ScanReport) {
@@ -283,7 +304,7 @@ class ResultScreen(host: MainActivity) : Screen(host) {
         add(header(Texts.RESULT) { host.goBack() }, 0)
 
         val all = DeviceKind.values().toList()
-        val possible = all.filter { devices.verdict(it, report).support != Support.NO || devices.wireless(it) }
+        val possible = all.filter { devices.verdict(it, report).support != Support.NO || devices.wireless(it) || devices.touching(it) }
         val (ready, maybe) = possible.filter { it.stage == Stage.BUILT_IN }.partition { devices.sure(it, report) }
         val system = possible.filter { it.stage == Stage.SYSTEM }
         val planned = possible.filter { it.stage == Stage.PLANNED }
@@ -343,7 +364,7 @@ class ComboScreen(host: MainActivity) : Screen(host) {
         fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
         add(header(Texts.COMBO) { host.goBack() }, 0)
         add(text(Texts.UNTESTED_SHORT, 13f, color.faint).pad(2, 0), 4)
-        for (k in DeviceKind.builtIn.filter { it != DeviceKind.SCREEN && devices.wired(it, report) }) {
+        for (k in DeviceKind.builtIn.filter { it.functions.isNotEmpty() && devices.wired(it, report) }) {
             val on = k in chosen
             val mark = if (on) icon(R.drawable.ic_check_circle, color.onSoft, 28) else icon(R.drawable.ic_add, color.faint, 28)
             add(devices.row(k, report, mark) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.core
 
+import app.plugas.core.key.KeyHid
 import java.io.File
 import java.io.IOException
 
@@ -332,6 +333,9 @@ class GadgetController(
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.GAMEPAD_REPORT_LENGTH, HidDescriptors.GAMEPAD)
             DeviceKind.TOUCHSCREEN ->
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.TOUCH_REPORT_LENGTH, HidDescriptors.TOUCH)
+            // Its questions come through an endpoint of their own, as the standard for security keys wants it.
+            DeviceKind.SECURITY_KEY ->
+                hid(dir, protocol = 0, subclass = 0, KeyHid.PACKET, HidDescriptors.SECURITY_KEY, lights = false)
             DeviceKind.DISK, DeviceKind.CDROM -> {
                 val cdrom = kind == DeviceKind.CDROM
                 val readOnly = cdrom || request.image?.writable != true
@@ -349,13 +353,13 @@ class GadgetController(
         }
     }
 
-    private fun hid(dir: File, protocol: Int, subclass: Int, length: Int, descriptor: ByteArray) {
+    private fun hid(dir: File, protocol: Int, subclass: Int, length: Int, descriptor: ByteArray, lights: Boolean = true) {
         GadgetFs.write(File(dir, "protocol"), protocol.toString())
         GadgetFs.write(File(dir, "subclass"), subclass.toString())
         GadgetFs.write(File(dir, "report_length"), length.toString())
         // Lights such as Caps Lock then travel over the control pipe, so nobody has to read them.
         // Unread lights on an endpoint of their own can stall the keyboard on some computers.
-        GadgetFs.writeOptional(File(dir, "no_out_endpoint"), "1")
+        if (lights) GadgetFs.writeOptional(File(dir, "no_out_endpoint"), "1")
         GadgetFs.write(File(dir, "report_desc"), descriptor)
     }
 
@@ -365,7 +369,7 @@ class GadgetController(
         for (kind in kinds) {
             fun number(name: String) = GadgetFs.read(File(ours, "functions/${functionName(kind)}/$name"))
             val node = when (kind) {
-                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER ->
+                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER, DeviceKind.SECURITY_KEY ->
                     File(paths.dev, "hidg" + number("dev").substringAfter(':'))
                 DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + number("port_num"))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
@@ -375,6 +379,7 @@ class GadgetController(
             } ?: continue
             waitFor(node)
             if (kind == DeviceKind.SERIAL) makeRaw(node)
+            leaveAnswers(kind, node)
             nodes[kind] = node
         }
         return nodes
@@ -386,6 +391,22 @@ class GadgetController(
             exec(listOf("stty", "-F", node.path, "raw", "-echo"))
         } catch (e: IOException) {
             log("serial port stays in console mode: ${e.message}")
+        }
+    }
+
+    /**
+     * Newer kernels let a computer that asks for a report wait for 2.5 seconds, and can crash if the cable
+     * goes in the middle of that. With the answer already there neither happens. A phone where this fails
+     * works as before.
+     */
+    private fun leaveAnswers(kind: DeviceKind, node: File) {
+        val answers = HidDescriptors.answers(kind)
+        if (answers.isEmpty() || !paths.plughid.canExecute()) return
+        try {
+            exec(listOf(paths.plughid.path, node.path) + answers.flatMap { (id, data) -> listOf("$id", data.joinToString("") { "%02x".format(it) }) })
+        } catch (e: IOException) {
+            // 3 is an older kernel, which answers with zeros at once.
+            if ("ended with 3" !in e.message.orEmpty()) log("no answers for $kind: ${e.message}")
         }
     }
 
@@ -455,6 +476,7 @@ class GadgetController(
             DeviceKind.SERIAL -> "acm.serial"
             DeviceKind.MIDI -> "midi.midi"
             DeviceKind.WEBCAM -> "uvc.camera"
+            DeviceKind.SECURITY_KEY -> "hid.key"
             else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
         }
 
@@ -470,6 +492,7 @@ class GadgetController(
             DeviceKind.MIDI -> "MIDI"
             DeviceKind.WEBCAM -> "Camera"
             DeviceKind.SOUND_CARD -> "Sound"
+            DeviceKind.SECURITY_KEY -> "Key"
             else -> kind.name
         }
 

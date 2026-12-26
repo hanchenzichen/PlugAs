@@ -131,6 +131,7 @@ class MainActivity : Activity() {
             drive -> Texts.LEAVE_DRIVE
             Engine.way == Way.BLUETOOTH -> Texts.LEAVE_AIR
             Engine.way == Way.DIRECT -> Texts.LEAVE_SCREEN
+            Engine.way == Way.NFC -> Texts.LEAVE_TOUCH
             else -> Texts.LEAVE_BODY
         }
         ask(
@@ -355,6 +356,55 @@ class MainActivity : Activity() {
         Engine.plug(PlugRequest(setOf(DeviceKind.SCREEN)), Way.DIRECT)
     }
 
+    // Being touched
+
+    /** A security key is nothing without a screen lock. */
+    private fun askLock() = ask(
+        Texts.KEY_LOCK_TITLE, Texts.KEY_LOCK_BODY, null,
+        Choice(Texts.OPEN_SETTINGS) { settings(Settings.ACTION_SECURITY_SETTINGS) }, Choice(Texts.CANCEL),
+    )
+
+    private fun settings(page: String) = try {
+        startActivity(Intent(page))
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** The one place that starts it. What a tag gives away is set before. */
+    fun goTouch(kind: DeviceKind) {
+        if (Engine.isBusy) return
+        if (kind == DeviceKind.SECURITY_KEY && !Engine.keys.ready) return askLock()
+        if (!Engine.touch.isOn) return ask(
+            Texts.NFC_OFF_TITLE, Texts.error(PlugError.NFC_OFF), null,
+            Choice(Texts.OPEN_SETTINGS) { settings(Settings.ACTION_NFC_SETTINGS) }, Choice(Texts.CANCEL),
+        )
+        askNotify()
+        Engine.plug(PlugRequest(setOf(kind)), Way.NFC)
+    }
+
+    private var inFront = false
+    private var claimed = false
+
+    /** Android lets a screen claim touches for itself only while it is in front. */
+    private fun claim() {
+        val want = inFront && Engine.phase == Phase.PLUGGED && Engine.way == Way.NFC
+        if (want == claimed) return
+        claimed = want
+        Engine.touch.front(this, want)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+        claim()
+    }
+
+    override fun onPause() {
+        inFront = false
+        claim()
+        super.onPause()
+    }
+
     // Over Bluetooth
 
     /** What to go on with once Android's questions are answered: the devices, and whom to call. */
@@ -407,6 +457,7 @@ class MainActivity : Activity() {
             if (Engine.way == Way.BLUETOOTH && Engine.linkState == LinkState.CONNECTED) store.host = Engine.hostAddress
         }
         if (Engine.phase != Phase.PLUGGED) leaving?.dismiss()
+        claim()
         when {
             Engine.phase == Phase.PLUGGED && screen !is ControlScreen && screen !is DiagnosticsScreen -> show(ControlScreen(this))
             Engine.phase == Phase.IDLE && screen is ControlScreen -> show(HomeScreen(this))
@@ -492,6 +543,7 @@ class MainActivity : Activity() {
 
     /** The one place that starts plugging in, so that the warning can't be skipped by accident. */
     fun plug(request: PlugRequest) {
+        if (DeviceKind.SECURITY_KEY in request.kinds && !Engine.keys.ready) return askLock()
         if (!store.warned) {
             val again = CheckBox(this).apply {
                 text = Texts.WARN_AGAIN
@@ -623,6 +675,11 @@ class Store(private val prefs: SharedPreferences) {
     var webcamFront by flag("webcam-front")
     var touchWide by flag("touch-wide", true)
 
+    /** What the tag gave away last. It never goes into the report. */
+    var tagCard by flag("tag-card")
+    fun tag(field: String): String = prefs.getString("tag-$field", "").orEmpty()
+    fun setTag(field: String, value: String) = prefs.edit().putString("tag-$field", value).apply()
+
     /** What was plugged in last, to offer it again with one tap. */
     var last: PlugRequest?
         get() {
@@ -721,7 +778,11 @@ class Store(private val prefs: SharedPreferences) {
 
     fun setFeedback(kind: DeviceKind, value: String, way: Way) = prefs.edit().putString(feedbackKey(kind, way), value).apply()
 
-    private fun feedbackKey(kind: DeviceKind, way: Way) = if (way == Way.BLUETOOTH) "feedback-bluetooth-$kind" else "feedback-$kind"
+    private fun feedbackKey(kind: DeviceKind, way: Way) = when (way) {
+        Way.BLUETOOTH -> "feedback-bluetooth-$kind"
+        Way.NFC -> "feedback-nfc-$kind"
+        else -> "feedback-$kind"
+    }
 
     private fun flag(key: String, usual: Boolean = false) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, usual)

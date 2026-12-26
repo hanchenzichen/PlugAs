@@ -147,23 +147,28 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         ).pad(22, 22).apply { background = shape(tone.fill) }
     }
 
+    private fun way(sign: Int, name: String) = with(kit) { row(icon(sign, color.faint, 18), text(name, 13f, color.faint).at(weighted()), gap = 8) }
+
     /** What works without root, so that nobody has to stop at the card above. */
     private fun bluetoothCard() = with(kit) {
         val kinds = WirelessHid.kinds.filter { devices.wireless(it) }.sorted()
-        if (kinds.isEmpty()) return@with
+        val touched = listOf(DeviceKind.NFC_TAG, DeviceKind.SECURITY_KEY).filter { devices.touching(it) }
+        if (kinds.isEmpty() && touched.isEmpty()) return@with
+        fun line(all: List<DeviceKind>, how: String, go: (DeviceKind) -> Unit) = row(*(all.map { k ->
+            column(
+                chip(iconOf(k), Tone.of(k).fill, Tone.of(k).ink, if (host.resources.configuration.screenWidthDp < 360) 44 else 52),
+                text(Texts.name(k), 12f).at(wrap()).apply { gravity = Gravity.CENTER },
+                gap = 6,
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                tappable(Texts.name(k) + ", " + how) { go(k) }
+            }.at(weighted())
+        } + List(maxOf(0, kinds.size - all.size)) { space(1).at(weighted()) }).toTypedArray()).apply { gravity = Gravity.TOP }
         val last = host.store.last?.takeIf { host.store.way == Way.BLUETOOTH }
         add(left, card(
-            row(icon(R.drawable.ic_bluetooth, color.onSoft, 26), text(Texts.BT_FREE_TITLE, 20f, bold = true).at(weighted()), gap = 10),
-            row(*kinds.map { k ->
-                column(
-                    chip(iconOf(k), Tone.of(k).fill, Tone.of(k).ink, if (host.resources.configuration.screenWidthDp < 360) 44 else 52),
-                    text(Texts.name(k), 12f).at(wrap()).apply { gravity = Gravity.CENTER },
-                    gap = 6,
-                ).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    tappable(Texts.name(k) + ", " + Texts.OVER_BLUETOOTH) { devices.air(k) }
-                }.at(weighted())
-            }.toTypedArray()).apply { gravity = Gravity.TOP },
+            text(Texts.BT_FREE_TITLE, 20f, bold = true),
+            *(if (kinds.isEmpty()) emptyArray() else arrayOf<View>(way(R.drawable.ic_bluetooth, Texts.WAY_BLUETOOTH), line(kinds, Texts.OVER_BLUETOOTH) { devices.air(it) })),
+            *(if (touched.isEmpty()) emptyArray() else arrayOf<View>(way(R.drawable.ic_contactless, Texts.WAY_NFC), line(touched, Texts.OVER_NFC) { devices.touch(it) })),
             gap = 12,
         ), 12)
         if (last != null) lastUsed(left, null)
@@ -270,25 +275,27 @@ class HomeScreen(host: MainActivity) : Screen(host) {
 
     private fun lastUsed(to: LinearLayout, report: ScanReport?) = with(kit) {
         val air = host.store.way == Way.BLUETOOTH
-        val last = host.store.last?.takeIf { r -> r.kinds.all { if (air) devices.wireless(it) else report != null && devices.wired(it, report) } }
+        val touch = host.store.way == Way.NFC
+        val last = host.store.last?.takeIf { r -> r.kinds.all { if (air) devices.wireless(it) else if (touch) devices.touching(it) else report != null && devices.wired(it, report) } }
         val pair = PlugRequest(setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE))
         val offer = last ?: pair.takeIf { r -> report != null && r.kinds.all { devices.wired(it, report) } } ?: return@with
         val wireless = last != null && air
         val screen = DeviceKind.SCREEN in offer.kinds
         add(to, heading(if (last != null) Texts.LAST else Texts.POPULAR), 20)
         val signs = offer.kinds.sorted().take(3).map { icon(iconOf(it), color.text, 26) }
-        val file = offer.image?.let { File(it.path).name } ?: if (wireless) Texts.OVER_BLUETOOTH else null
+        val file = offer.image?.let { File(it.path).name } ?: if (wireless) Texts.OVER_BLUETOOTH else if (last != null && touch) Texts.OVER_NFC else null
         add(to, row(
             row(*signs.toTypedArray(), gap = 8),
             column(
                 text(Texts.names(offer.kinds), 16f, bold = true),
                 *(if (file != null) arrayOf<View>(text(file, 12f, color.faint)) else emptyArray()),
             ).at(weighted()),
-            button(if (screen) Texts.OPEN else if (wireless) Texts.CONNECT else Texts.PLUG, Kit.Look.MAIN) {
+            button(if (screen || last != null && touch) Texts.OPEN else if (wireless) Texts.CONNECT else Texts.PLUG, Kit.Look.MAIN) {
                 when {
                     Engine.isBusy -> Unit
                     screen -> host.goScreen()
                     wireless -> host.goWireless(offer, host.store.host)
+                    last != null && touch -> devices.touch(offer.kinds.first())
                     else -> host.plug(offer)
                 }
             },

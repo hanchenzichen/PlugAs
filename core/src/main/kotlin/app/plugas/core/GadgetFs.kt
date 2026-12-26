@@ -34,6 +34,7 @@ class Paths(
 ) {
     val plugcam get() = File(programs, "libplugcam.so")
     val plugsnd get() = File(programs, "libplugsnd.so")
+    val plughid get() = File(programs, "libplughid.so")
     val plugscreen get() = File(programs, "libplugscreen.so")
     val plugshell get() = File(programs, "libplugshell.so")
 }

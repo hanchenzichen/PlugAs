@@ -30,14 +30,16 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **One screen short:** press Win + K on the computer and the phone is a wireless second screen, without a cable and without sharing a Wi-Fi network.
 - **Broken webcam:** the phone is the camera for your meeting, front or back, over the USB cable.
 - **No loudspeaker or microphone:** the phone plays the computer's sound, and its microphone records for the computer, over the USB cable.
+- **A second step for signing in:** the phone is a security key. Read the address on the phone, give your fingerprint, and you are in, on websites or over SSH. By cable this takes root; where the other end has NFC, a touch does it without.
+- **Handing over a card or a link:** two phones touch and it is there. The other one needs no app, and yours no root.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
 
-- **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks.
+- **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks. With NFC the phone can also be a tag with your card or a link, and a security key, by touch.
 - **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. NFC answers only after you tap Start and while the app is in sight; it gives away only the lines you wrote, and the app never reads anyone's card. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
 
 ## Getting started
 
@@ -49,6 +51,13 @@ For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and
 4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Keep it”.
 5. **As a second screen:** this takes Android 13 or later, root, and Wi-Fi in the computer. Tap Second screen under Media and follow the three steps on the phone.
 6. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, with Bluetooth chosen above them. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
+
+### Before you use it as a security key
+
+- The private keys are made in the phone's secure hardware and never leave it. **There is no backup.** A new phone, removing the app, a factory reset or turning off the screen lock ends them. Always keep another way to sign in for every account.
+- Read the address on the phone before you give your finger. If it is wrong, tap “Not me”.
+- It takes Android 11 or later and a screen lock. Phones without secure hardware are refused.
+- It is not certified by FIDO, so some companies' systems won't accept it. On a rooted phone it also protects less than a hardware key you can buy; use one of those for accounts that matter most.
 
 Google is starting to require registered developers in 2027, and PlugAs is not registered. If your phone refuses to install it, use `adb install`, or allow apps from unverified developers in the developer options.
 
@@ -69,7 +78,9 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; a tap on the phone is a tap on the computer (off at first, not tried with Windows yet), and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card | The phone plays the computer's sound, and its microphone records for the computer; each can be turned off | No | Sound passed both ways; the phone's own loudspeaker and microphone not tried | Untested |
-| Security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
+| Security key | Signs in to websites and SSH; read the address and give your finger on the phone each time; see and delete what is kept | No; by cable or NFC | Firefox and three sign-in programs on Linux register and sign in; Windows and a real finger not tried | Untested |
+| NFC tag | A touch gives a link or your card; an iPhone takes links and numbers only | Over NFC | Not applicable; read with programs that others wrote, a real touch not tried | Untested |
+| Card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
 

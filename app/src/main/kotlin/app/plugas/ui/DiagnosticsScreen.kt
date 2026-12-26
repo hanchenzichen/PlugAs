@@ -108,7 +108,14 @@ class DiagnosticsScreen(host: MainActivity) : Screen(host) {
             if (r.lastFailure.isNotEmpty()) appendLine("phone restarted while plugged as ${r.lastFailure}")
         }
         appendLine("second screen: " + (Engine.screen?.let { "up to ${it.player.best}" } ?: "not possible"))
-        for (way in Way.values()) appendLine("feedback $way " + DeviceKind.builtIn.filter { (it == DeviceKind.SCREEN) == (way == Way.DIRECT) }.joinToString(" ") { "$it=${host.store.feedback(it, way).ifEmpty { "?" }}" })
+        appendLine("nfc: " + if (!Engine.touch.isPossible) "not possible" else if (Engine.touch.isOn) "on" else "off")
+        for (way in Way.values()) appendLine("feedback $way " + DeviceKind.builtIn.filter {
+            when (way) {
+                Way.DIRECT -> it == DeviceKind.SCREEN
+                Way.NFC -> it == DeviceKind.NFC_TAG || it == DeviceKind.SECURITY_KEY
+                else -> it.functions.isNotEmpty()
+            }
+        }.joinToString(" ") { "$it=${host.store.feedback(it, way).ifEmpty { "?" }}" })
         appendLine("--- log")
         append(Redact.report(Engine.log))
     }

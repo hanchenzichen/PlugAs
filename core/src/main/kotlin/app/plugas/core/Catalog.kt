@@ -41,6 +41,9 @@ enum class DeviceKind(
     DISK(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
     CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
+    /** Not over USB: whoever holds a phone against this one reads it. */
+    NFC_TAG(Category.STORAGE, Stage.BUILT_IN, emptyList(), 0, 0, 0),
+
     WEBCAM(Category.MEDIA, Stage.BUILT_IN, listOf("uvc"), 2, 0, 2),
 
     /** Not over USB: the computer reaches it by Wi-Fi Direct. */
@@ -53,7 +56,7 @@ enum class DeviceKind(
     NETWORK(Category.DEVELOP, Stage.SYSTEM, listOf("ncm", "rndis", "gsi", "ecm", "eem"), 2, 1, 2),
     PRINTER(Category.DEVELOP, Stage.PLANNED, listOf("printer"), 1, 1, 1),
 
-    SECURITY_KEY(Category.SECURITY, Stage.PLANNED, listOf("hid"), 1, 1, 1),
+    SECURITY_KEY(Category.SECURITY, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
     SMART_CARD(Category.SECURITY, Stage.PLANNED, listOf("ccid"), 2, 1, 1),
     ;
 
@@ -66,7 +69,7 @@ enum class DeviceKind(
          * in this list is part of the number by which Windows remembers a combination.
          */
         val pluggable: List<DeviceKind> =
-            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD)
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"
@@ -91,6 +94,10 @@ enum class Reason {
     PROBE_FAILED,
     NO_DIRECT,
     OLD_ANDROID,
+
+    /** Older ones can't tie a key to a finger or the screen lock. */
+    BEFORE_ANDROID_11,
+    NO_NFC,
 }
 
 data class Verdict(val support: Support, val reason: Reason = Reason.NONE, val function: String? = null)

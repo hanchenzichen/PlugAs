@@ -656,6 +656,13 @@ class RootHelper(
         override val name: String get() = kind.name
         override val isClosed: Boolean get() = !writer.isAlive && reader?.isAlive != true
 
+        /**
+         * A security key is asked the moment the computer knows it, which may be before we have looked at
+         * the state again. The computer doesn't ask twice, and who asks is there.
+         */
+        @Volatile private var asked = false
+        private val canSend: Boolean get() = hostReady || asked
+
         /** Something was dropped, so the computer may believe that a key is still down. */
         @Volatile private var dropped = false
         @Volatile private var writingSince = 0L
@@ -677,7 +684,7 @@ class RootHelper(
 
         override fun send(data: ByteArray) {
             // Keys pressed while no computer listens must not arrive later in some other window.
-            if (hostReady && open && queue.offer(data)) return
+            if (canSend && open && queue.offer(data)) return
             drop()
         }
 
@@ -716,7 +723,7 @@ class RootHelper(
             try {
                 while (open) {
                     val next = queue.poll(200, TimeUnit.MILLISECONDS)
-                    if (!hostReady) {
+                    if (!canSend) {
                         if (next != null) drop()
                         continue
                     }
@@ -728,7 +735,7 @@ class RootHelper(
                     if (!deliver(data) && open) {
                         // Computers often reset a new device once. Give it a moment, then try again.
                         Thread.sleep(400)
-                        if (!hostReady || !deliver(data)) drop()
+                        if (!canSend || !deliver(data)) drop()
                     }
                 }
             } catch (_: InterruptedException) {
@@ -770,12 +777,14 @@ class RootHelper(
                                 if (on != capsOn) capsChanges.offer(System.nanoTime())
                                 capsOn = on
                             }
-                            if (n > 0 && kind == DeviceKind.SERIAL) {
+                            if (n > 0 && kind == DeviceKind.SECURITY_KEY) asked = true
+                            if (n > 0 && (kind == DeviceKind.SERIAL || kind == DeviceKind.SECURITY_KEY)) {
                                 event(Wire.EVENT_DATA, Wire.encodeData(kind, buffer.array().copyOf(n)))
                             }
                         }
                     }
                 } catch (e: IOException) {
+                    asked = false
                     if (open) log("$kind read: $e")
                 }
                 try {

@@ -142,6 +142,7 @@ enum class PlugError {
     /** This phone can't show the picture that the computer sends. */
     SCREEN_NO_PICTURE,
     SCREEN_AWAY,
+    NFC_OFF,
     INTERNAL,
 }
 
