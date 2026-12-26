@@ -311,7 +311,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private companion object {
         /** Nothing is held down in these, and they go on while a question is open. */
-        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SOUND_CARD, DeviceKind.SECURITY_KEY, DeviceKind.NFC_TAG, DeviceKind.GPS)
+        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SOUND_CARD, DeviceKind.SECURITY_KEY, DeviceKind.NFC_TAG, DeviceKind.GPS, DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS)
         const val BAR_MS = 4000L
     }
 }

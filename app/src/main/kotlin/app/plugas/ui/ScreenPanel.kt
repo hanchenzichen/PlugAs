@@ -144,7 +144,8 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 player.onSize = { w, h ->
-                    host.runOnUiThread {
+                    // Always in a row, so that the newest size is also the last one.
+                    view.post {
                         size = w to h
                         fit()
                     }

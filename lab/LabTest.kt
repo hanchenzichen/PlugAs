@@ -32,7 +32,7 @@ object LabTest : HelperClient.Listener {
     var client: HelperClient? = null
 
     override fun onState(state: String) { last = state; states.add(state) }
-    override fun onData(kind: DeviceKind, data: ByteArray) { if (kind == DeviceKind.SOUND_CARD) SoundLab.hear(data) else if (kind == DeviceKind.SECURITY_KEY) KeyLab.hear(data) else if (kind == DeviceKind.WEBCAM) Wire.decodeText(data).let { wanted.add(it); asked = it.ifEmpty { null } } else data.forEach { serial.add(it) } }
+    override fun onData(kind: DeviceKind, data: ByteArray) { if (kind == DeviceKind.PRINTER) PrintLab.hear(data) else if (kind == DeviceKind.SMART_CARD) CardLab.hear(data) else if (kind == DeviceKind.SOUND_CARD) SoundLab.hear(data) else if (kind == DeviceKind.SECURITY_KEY) KeyLab.hear(data) else if (kind == DeviceKind.WEBCAM) Wire.decodeText(data).let { wanted.add(it); asked = it.ifEmpty { null } } else data.forEach { serial.add(it) } }
     override fun onStalled(kind: DeviceKind) { stalls.add(kind) }
     override fun onTrialOver(error: PlugException?) { trials.add(error?.toString() ?: "restored") }
     val ends = LinkedBlockingQueue<PlugException>()
@@ -130,6 +130,8 @@ object LabTest : HelperClient.Listener {
         if (System.getProperty("lab.part") == "protection") { ProtectionLab.run(before); return end() }
         if (System.getProperty("lab.part") == "key") { KeyLab.run(before); return end() }
         if (System.getProperty("lab.part") == "input") { InputLab.run(before); return end() }
+        if (System.getProperty("lab.part") == "card") { CardLab.run(before); return end() }
+        if (System.getProperty("lab.part") == "print") { PrintLab.run(before); return end() }
         if (System.getProperty("lab.part") == "ask") { AskLab.run(before); return end() }
         WirelessLab.run()
         if (System.getProperty("lab.part") == "wireless") return end()
@@ -140,7 +142,7 @@ object LabTest : HelperClient.Listener {
             val r = c.scan(); println("    $r")
             expect(r.probes["hid"] == ProbeResult.OK) { r }
             expect(r.probes["midi"] == ProbeResult.PRESENT && r.probes["uvc"] == ProbeResult.PRESENT) { r }
-            expect(r.probes["acm"] == ProbeResult.OK && r.probes["ccid"] == ProbeResult.MISSING) { r }
+            expect(r.probes["acm"] == ProbeResult.OK && r.probes["midi2"] == ProbeResult.MISSING) { r }
             expect(clean()) { "probe gadget left" }
             expect(udc("g1") == "dummy_udc.0" && picture("g1") == before) { "g1 changed" }
             expect("SECRET123" !in r.toString()) { "serial leaked" }

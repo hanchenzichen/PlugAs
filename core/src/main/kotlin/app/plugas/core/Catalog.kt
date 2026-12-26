@@ -42,6 +42,9 @@ enum class DeviceKind(
     WHEEL(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
     DIAL(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
 
+    /** Not over USB: by the small lamp that some phones have for television sets. */
+    REMOTE(Category.CONTROL, Stage.BUILT_IN, emptyList(), 0, 0, 0),
+
     DISK(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
     CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
@@ -61,10 +64,15 @@ enum class DeviceKind(
     /** For the computer this is a serial port on which a receiver talks. */
     GPS(Category.DEVELOP, Stage.BUILT_IN, listOf("acm"), 2, 1, 2),
     NETWORK(Category.DEVELOP, Stage.SYSTEM, listOf("ncm", "rndis", "gsi", "ecm", "eem"), 2, 1, 2),
-    PRINTER(Category.DEVELOP, Stage.PLANNED, listOf("printer"), 1, 1, 1),
+
+    /** Not over USB: it calls out over Bluetooth Low Energy, and whoever is near may listen. */
+    BEACON(Category.DEVELOP, Stage.BUILT_IN, emptyList(), 0, 0, 0),
+    PRINTER(Category.DEVELOP, Stage.BUILT_IN, listOf("ffs"), 2, 2, 2),
+
+    SENSORS(Category.DEVELOP, Stage.BUILT_IN, listOf("ffs"), 1, 0, 1),
 
     SECURITY_KEY(Category.SECURITY, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
-    SMART_CARD(Category.SECURITY, Stage.PLANNED, listOf("ccid"), 2, 1, 1),
+    SMART_CARD(Category.SECURITY, Stage.BUILT_IN, listOf("ffs"), 1, 1, 1),
     ;
 
     companion object {
@@ -76,7 +84,7 @@ enum class DeviceKind(
          * in this list is part of the number by which Windows remembers a combination.
          */
         val pluggable: List<DeviceKind> =
-            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY, PEN, WHEEL, DIAL, GPS)
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY, PEN, WHEEL, DIAL, GPS, PRINTER, SMART_CARD, SENSORS)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"
@@ -105,11 +113,14 @@ enum class Reason {
     /** Older ones can't tie a key to a finger or the screen lock. */
     BEFORE_ANDROID_11,
     NO_NFC,
+    NO_INFRARED,
+    NO_LOW_ENERGY,
+    NO_SENSORS,
 }
 
 data class Verdict(val support: Support, val reason: Reason = Reason.NONE, val function: String? = null)
 
-enum class ComboProblem { NOTHING_SELECTED, NOT_BUILT_IN, NOT_SUPPORTED, TWO_DISKS, HID_SLOTS, ENDPOINTS_MAYBE }
+enum class ComboProblem { NOTHING_SELECTED, NOT_BUILT_IN, NOT_SUPPORTED, TWO_DISKS, PRINTER_ALONE, HID_SLOTS, ENDPOINTS_MAYBE }
 
 data class ComboCheck(val problems: List<ComboProblem>) {
     /** ENDPOINTS_MAYBE is only an estimate, so it warns and does not block. */
@@ -157,6 +168,8 @@ object Compatibility {
         if (kinds.any { it.stage != Stage.BUILT_IN }) problems.add(ComboProblem.NOT_BUILT_IN)
         if (kinds.any { verdict(it, report).support == Support.NO }) problems.add(ComboProblem.NOT_SUPPORTED)
         if (DeviceKind.DISK in kinds && DeviceKind.CDROM in kinds) problems.add(ComboProblem.TWO_DISKS)
+        // Linux takes the whole device for the printer, and everything beside it falls silent.
+        if (DeviceKind.PRINTER in kinds && kinds.size > 1) problems.add(ComboProblem.PRINTER_ALONE)
         val hid = kinds.count { "hid" in it.functions }
         if (hid > 0 && hid + report.hidInUse > HID_SLOTS) problems.add(ComboProblem.HID_SLOTS)
         if (kinds.sumOf { it.epIn } > TYPICAL_ENDPOINTS || kinds.sumOf { it.epOut } > TYPICAL_ENDPOINTS) {

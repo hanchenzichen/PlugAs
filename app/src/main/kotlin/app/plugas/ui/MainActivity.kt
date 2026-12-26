@@ -31,6 +31,7 @@ import android.widget.FrameLayout
 import app.plugas.Engine
 import app.plugas.LinkState
 import app.plugas.Phase
+import app.plugas.PrintTray
 import app.plugas.Root
 import app.plugas.Way
 import app.plugas.core.CheckReport
@@ -45,6 +46,8 @@ import app.plugas.core.PlugRequest
 import app.plugas.core.ScanReport
 import app.plugas.core.Support
 import app.plugas.core.Target
+import java.io.IOException
+import kotlin.concurrent.thread
 import kotlin.math.hypot
 
 /** One screen of the app. [refresh] is called whenever something in [Engine] changed. */
@@ -325,6 +328,7 @@ class MainActivity : Activity() {
         screen?.refresh()
         if (code == ASK_BLUETOOTH) if (mayUseBluetooth()) resumeWireless() else {
             waiting = null
+            then = null
             askSettings(Texts.BT_PERMISSION_TITLE, PlugError.BLUETOOTH_DENIED)
         }
         if (code == ASK_WIFI) if (checkSelfPermission(NEARBY_WIFI) == PackageManager.PERMISSION_GRANTED) openScreen()
@@ -340,11 +344,47 @@ class MainActivity : Activity() {
         Choice(Texts.CANCEL),
     )
 
+    private var keeping: PrintTray.Paper? = null
+
+    /** Android asks where the copy should go. */
+    fun keep(paper: PrintTray.Paper) {
+        keeping = paper
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf").putExtra(Intent.EXTRA_TITLE, paper.file.name),
+                ASK_PLACE,
+            )
+        } catch (_: ActivityNotFoundException) {
+            message(Texts.name(DeviceKind.PRINTER), Texts.PRINT_NOT_KEPT)
+        }
+    }
+
+    private fun copyTo(place: Uri) {
+        val paper = keeping ?: return
+        keeping = null
+        thread(name = "keep") {
+            val worked = try {
+                val out = contentResolver.openOutputStream(place) ?: throw IOException("no place")
+                out.use { to -> paper.file.inputStream().use { it.copyTo(to) } }
+                true
+            } catch (_: IOException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+            if (!worked) runOnUiThread { message(Texts.name(DeviceKind.PRINTER), Texts.PRINT_NOT_KEPT) }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == ASK_PLACE) data?.data?.takeIf { result == RESULT_OK }?.let { copyTo(it) }
         if (code != ASK_BLUETOOTH) return
-        if (Engine.isBluetoothOn) resumeWireless() else waiting = null
+        if (Engine.isBluetoothOn) resumeWireless() else {
+            waiting = null
+            then = null
+        }
     }
 
     // As a second screen
@@ -372,7 +412,7 @@ class MainActivity : Activity() {
         Choice(Texts.OPEN_SETTINGS) { settings(Settings.ACTION_SECURITY_SETTINGS) }, Choice(Texts.CANCEL),
     )
 
-    private fun settings(page: String) = try {
+    fun settings(page: String) = try {
         startActivity(Intent(page))
     } catch (_: ActivityNotFoundException) {
         startActivity(Intent(Settings.ACTION_SETTINGS))
@@ -392,9 +432,15 @@ class MainActivity : Activity() {
 
     private var inFront = false
     private var claimed = false
+    private var reading = false
 
     /** Android lets a screen claim touches for itself only while it is in front. */
     private fun claim() {
+        val cards = inFront && Engine.phase == Phase.PLUGGED && Engine.way == Way.USB && DeviceKind.SMART_CARD in Engine.current?.kinds.orEmpty()
+        if (cards != reading) {
+            reading = cards
+            Engine.desk.front(this, cards)
+        }
         val want = inFront && Engine.phase == Phase.PLUGGED && Engine.way == Way.NFC
         if (want == claimed) return
         claimed = want
@@ -417,10 +463,23 @@ class MainActivity : Activity() {
 
     /** What to go on with once Android's questions are answered: the devices, and whom to call. */
     private var waiting: Pair<PlugRequest, String>? = null
+    private var then: (() -> Unit)? = null
+
+    /** Does [go] once Bluetooth may be used and is on. */
+    fun withBluetooth(go: () -> Unit) {
+        waiting = null
+        then = go
+        askBluetooth()
+    }
 
     /** The one place that starts Bluetooth. With [call], the address of a paired device, that one is called right away. */
     fun goWireless(request: PlugRequest, call: String = "") {
         waiting = request to call
+        then = null
+        askBluetooth()
+    }
+
+    private fun askBluetooth() {
         if (mayUseBluetooth()) return resumeWireless()
         ask(
             Texts.BT_PERMISSION_TITLE, Texts.BT_PERMISSION_BODY, null,
@@ -434,14 +493,18 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun resumeWireless() {
-        val (request, call) = waiting ?: return
+        if (waiting == null && then == null) return
         if (!Engine.isBluetoothOn) {
             // Android asks whether to switch it on.
             return open(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         }
+        val go = then
+        val (request, call) = waiting ?: (null to "")
         waiting = null
+        then = null
+        if (go != null) return go()
         askNotify()
-        Engine.plug(request, Way.BLUETOOTH, call)
+        if (request != null) Engine.plug(request, Way.BLUETOOTH, call)
     }
 
     /** Android asks first, and stops showing the phone to others after two minutes. */
@@ -657,6 +720,7 @@ class MainActivity : Activity() {
         const val TRIAL_SECONDS = 30
         private const val ASK_BLUETOOTH = 2
         private const val ASK_WIFI = 3
+        private const val ASK_PLACE = 4
         private const val NEARBY_WIFI = "android.permission.NEARBY_WIFI_DEVICES"
         private val BLUETOOTH_PERMISSIONS = arrayOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE")
         private const val UNFOLD_MS = 280L
@@ -683,6 +747,14 @@ class Store(private val prefs: SharedPreferences) {
     var webcamFront by flag("webcam-front")
     var touchWide by flag("touch-wide", true)
 
+    /** Which television set the remote control was for, and which of its numbers it listened to. */
+    var brand by word("remote-brand")
+    var remote by word("remote")
+    var beaconKind by flag("beacon-place-kind", true)
+    var beaconPlace by word("beacon-place")
+    var beaconPart by word("beacon-part", "1")
+    var beaconSpot by word("beacon-spot", "1")
+    var beaconLink by word("beacon-link")
     var askedPlace by flag("asked-place")
     var penWide by flag("pen-wide", true)
 
@@ -806,6 +878,12 @@ class Store(private val prefs: SharedPreferences) {
         Way.BLUETOOTH -> "feedback-bluetooth-$kind"
         Way.NFC -> "feedback-nfc-$kind"
         else -> "feedback-$kind"
+    }
+
+    private fun word(key: String, usual: String = "") = object : kotlin.properties.ReadWriteProperty<Any?, String> {
+        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getString(key, usual) ?: usual
+        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) =
+            prefs.edit().putString(key, value).apply()
     }
 
     private fun flag(key: String, usual: Boolean = false) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {

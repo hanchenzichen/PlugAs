@@ -209,7 +209,11 @@ class ScreenPlayer(private val log: (String) -> Unit) {
                             failures = 0
                         }
                     }
-                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> tellSize(c.outputFormat)
+                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val format = c.outputFormat
+                        // One that has been replaced meanwhile has no say any more.
+                        synchronized(lock) { if (codec === c) tellSize(format) }
+                    }
                     held >= 0 -> {
                         c.releaseOutputBuffer(held, synchronized(lock) { surface != null })
                         held = -1

@@ -4,6 +4,9 @@ package app.plugas.ui
 import app.plugas.Host
 import app.plugas.Radio
 import app.plugas.Way
+import app.plugas.core.Brand
+import app.plugas.core.RemoteKey
+import app.plugas.core.print.IppServer
 import app.plugas.core.Category
 import app.plugas.core.CheckStep
 import app.plugas.core.ComboProblem
@@ -12,6 +15,7 @@ import app.plugas.core.PlugError
 import app.plugas.core.Reason
 import app.plugas.core.Target
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Every word the app shows, in both languages next to each other so that neither falls behind. The
@@ -419,6 +423,87 @@ object Texts {
     val GPS_NOTE get() = say("电脑上多出一个串口，在地图软件里选它。Windows 自带的地图认不认，没试过。", "The computer gets a serial port. Pick it in your map software. The maps that come with Windows were not tried.")
     fun gpsSearching(n: Int) = if (n > 0) say("已经用上 $n 颗", "$n in use so far") else say("到窗边或室外会快很多", "Much quicker at a window or outside")
     fun gpsFound(metres: Int?, n: Int) = listOfNotNull(metres?.let { say("误差约 $it 米", "within $it m") }, if (n > 0) say("$n 颗卫星", "$n satellites") else null).joinToString(say("，", ", "))
+    val JUST_NOW get() = say("刚刚", "Just now")
+    val PRINTS get() = say("收到的打印件", "Printed pages")
+    val SENSE_LIGHT get() = say("光线", "Light")
+    val SENSE_MOTION get() = say("左右、上下、前后", "Across, along, through")
+    val SENSE_NONE get() = say("还没有读数", "Nothing yet")
+    val SENSE_HOW get() = say("Windows 可以拿它调亮度、转屏幕，要看电脑支不支持。", "Windows can use it for brightness and rotation, if the computer allows it.")
+    fun lux(value: Float) = if (value < 10) "%.1f lx".format(Locale.ROOT, value) else "%.0f lx".format(Locale.ROOT, value)
+    fun pull(v: FloatArray) = v.joinToString("  ") { "%.2f".format(Locale.ROOT, if (abs(it) < 0.005f) 0f else it) } + " g"
+
+    fun cardState(on: Boolean, there: Boolean, read: Boolean, refused: Boolean) = when {
+        !on -> NFC_OFF_TITLE
+        refused -> say("银行卡不给电脑读", "Not for bank cards")
+        read -> say("电脑在读这张卡", "The computer is reading it")
+        there -> say("卡在这里", "Here is a card")
+        else -> say("把卡贴在手机背面", "Hold a card to the back")
+    }
+    val CARD_HOW get() = say("电脑上照常用你的读卡软件", "Use your usual program on the computer")
+    val CARD_STAY get() = say("用完再拿开", "Leave it there until you are done")
+    val CARD_BANK get() = say("电脑想读里面的付款信息，PlugAs 没有给。", "The computer asked for its payment data, and PlugAs said no.")
+    val CARD_ONLY_READS get() = say("只读能感应的卡，插芯片的不行。离开这一页就不读了。", "Only for contactless cards. Leaving this page stops it.")
+
+    val PRINT_IDLE get() = say("等电脑打印", "Waiting for a page")
+    val PRINT_HOW get() = say("在电脑上打印，打印机选 PlugAs", "Print on the computer and pick the printer PlugAs")
+    val PRINT_COMING get() = say("正在收", "Coming in")
+    val PRINT_PLACE get() = say("只有 PlugAs 能看到这份 PDF，删掉 App 它也会没。想留着就存一份到手机里。", "Only PlugAs can see this PDF, and it goes when the app is removed. Save a copy to keep it.")
+    val PRINT_OPEN get() = say("打开", "Open")
+    val PRINT_KEEP get() = say("存到手机里", "Save a copy")
+    val PRINT_SHARE get() = say("分享", "Share")
+    val PRINT_DELETE get() = say("删除", "Delete")
+    val PRINT_NONE get() = say("没有打印件了", "Nothing here any more")
+    val PRINT_NO_READER get() = say("手机里没有能看 PDF 的 App。可以先存到手机里，或者分享出去。", "No app on this phone opens a PDF. Save a copy or share it.")
+    val PRINT_NOT_KEPT get() = say("没能存下来", "Could not save it")
+    fun printFailure(why: IppServer.Failure) = when (why) {
+        IppServer.Failure.NO_SPACE -> say("手机快没地方了，这份没收下", "The phone is nearly full, so the last one was not kept")
+        IppServer.Failure.NOT_UNDERSTOOD -> say("上一份没收全，或者格式不认识", "The last one was cut short or of an unknown kind")
+        IppServer.Failure.CANCELLED -> say("电脑取消了", "Cancelled on the computer")
+    }
+    val WAY_ALONE get() = say("手机自己就行", "The phone alone")
+    val REMOTE_WHOSE get() = say("电视是什么牌子？", "Whose television is it?")
+    val REMOTE_NOTE get() = say("把手机顶上的红外头对着电视。没有反应就换下一个，遥控码不一定全。", "Point the lamp at the top of the phone at the set. If nothing happens, go on to the next one. Not every set is covered.")
+    val REMOTE_CHANNEL get() = say("频道", "Channel")
+    val REMOTE_BEFORE get() = say("上一个", "Back")
+    val REMOTE_OTHER get() = say("没反应就换", "Next one")
+    val REMOTE_FAILED get() = say("红外头没能发出去", "The infrared lamp could not send")
+    fun remoteTry(n: Int, all: Int) = say("第 $n 种，共 $all 种", "Kind $n of $all")
+    fun brand(b: Brand) = when (b) {
+        Brand.SAMSUNG -> say("三星", "Samsung")
+        Brand.LG -> "LG"
+        Brand.SONY -> say("索尼", "Sony")
+        Brand.PANASONIC -> say("松下", "Panasonic")
+        Brand.PHILIPS -> say("飞利浦", "Philips")
+        Brand.HISENSE -> say("海信", "Hisense")
+        Brand.TOSHIBA -> say("东芝", "Toshiba")
+        Brand.TCL -> "TCL"
+        Brand.ANY -> say("别的牌子，或者不知道", "Another one, or no idea")
+    }
+    fun key(k: RemoteKey) = when (k) {
+        RemoteKey.POWER -> say("电源", "Power")
+        RemoteKey.LOUDER -> say("音量加", "Louder")
+        RemoteKey.QUIETER -> say("音量减", "Quieter")
+        RemoteKey.MUTE -> say("静音", "Mute")
+        RemoteKey.NEXT -> say("下一频道", "Next channel")
+        RemoteKey.PREVIOUS -> say("上一频道", "Previous channel")
+        RemoteKey.UP -> say("上", "Up")
+        RemoteKey.DOWN -> say("下", "Down")
+        RemoteKey.LEFT -> say("左", "Left")
+        RemoteKey.RIGHT -> say("右", "Right")
+        RemoteKey.OK -> say("确定", "OK")
+        RemoteKey.BACK -> say("返回", "Back")
+        RemoteKey.HOME -> say("主页", "Home")
+        RemoteKey.SOURCE -> say("信号源", "Input")
+    }
+    val BEACON_PLACE get() = say("位置编号", "Place number")
+    val BEACON_LINK get() = say("网址", "Link")
+    val BEACON_ON get() = say("正在广播", "Calling out")
+    val BEACON_STOP get() = say("停止", "Stop")
+    val BEACON_NOTE get() = say("附近带蓝牙的设备都能收到，对方要用扫描信标的 App 看。离开这个页面就停。位置编号用的是 iBeacon 格式，网址用的是 Eddystone 格式。", "Every device with Bluetooth nearby can hear it, with an app that looks for beacons. It stops when you leave this page. Place numbers go out as iBeacon, links as Eddystone.")
+    val BEACON_BAD_PLACE get() = say("编号要 32 位，只有 0 到 9 和 a 到 f", "The number takes 32 digits from 0 to 9 and a to f")
+    val BEACON_BAD_NUMBER get() = say("Major 和 Minor 要在 0 到 65535 之间", "Major and Minor go from 0 to 65535")
+    val BEACON_BAD_LINK get() = say("网址不对，或者太长。去掉开头的 https:// 后大约 17 个字符以内", "Not a link, or too long. About 17 characters fit after https://")
+    val BEACON_FAILED get() = say("蓝牙没能广播", "Bluetooth could not call out")
     val TOUCH_NOTE get() = say("Windows 可能只认一指，未测", "Windows may see one finger only, not tried")
     val TOUCH_SHAPE get() = say("比例", "Shape")
     val TOUCH_FILL get() = say("铺满", "Fill")
@@ -669,6 +754,8 @@ object Texts {
         DeviceKind.WHEEL -> say("方向盘", "Wheel")
         DeviceKind.DIAL -> say("旋钮", "Knob")
         DeviceKind.GPS -> say("GPS 接收器", "GPS receiver")
+        DeviceKind.REMOTE -> say("遥控器", "Remote")
+        DeviceKind.BEACON -> say("蓝牙信标", "Beacon")
         DeviceKind.DISK -> say("U 盘", "USB drive")
         DeviceKind.CDROM -> say("光驱", "CD drive")
         DeviceKind.SERIAL -> say("串口", "Serial port")
@@ -680,6 +767,7 @@ object Texts {
         DeviceKind.SECURITY_KEY -> say("安全密钥", "Security key")
         DeviceKind.NFC_TAG -> say("NFC 标签", "NFC tag")
         DeviceKind.SMART_CARD -> say("读卡器", "Card reader")
+        DeviceKind.SENSORS -> say("光线和方向", "Light and motion")
         DeviceKind.PRINTER -> say("打印机", "Printer")
     }
 
@@ -691,6 +779,8 @@ object Texts {
         DeviceKind.WHEEL -> say("转手机就是打方向", "Turn the phone to steer")
         DeviceKind.DIAL -> say("转一转，调音量或滚动", "Turn it for volume or scrolling")
         DeviceKind.GPS -> say("把手机的位置给电脑的地图软件", "The phone's position for maps on the computer")
+        DeviceKind.REMOTE -> say("用红外头遥控电视", "Television sets, by infrared")
+        DeviceKind.BEACON -> say("不停广播一个位置编号或网址", "Calls out a place number or a link")
         DeviceKind.DISK -> say("用手机里的镜像", "From an image on the phone")
         DeviceKind.CDROM -> say("放 ISO，装系统", "An ISO, to install systems")
         DeviceKind.SCREEN -> say("走 Wi-Fi，电脑按 Win+K", "Over Wi-Fi, Win+K on the computer")
@@ -699,8 +789,9 @@ object Texts {
         DeviceKind.MIDI -> say("在编曲软件里弹琴", "Play in your music software")
         DeviceKind.SECURITY_KEY -> say("登录网站时按手机上的指纹", "Sign in to websites with the phone's fingerprint")
         DeviceKind.NFC_TAG -> say("碰一下，名片或网址就过去", "A touch gives your card or a link")
-        DeviceKind.SMART_CARD -> say("接触式智能卡", "For smart cards")
-        DeviceKind.PRINTER -> say("接住电脑打印的内容", "Catches what the computer prints")
+        DeviceKind.SMART_CARD -> say("卡贴手机，电脑来读", "The computer reads a card held to the phone")
+        DeviceKind.SENSORS -> say("电脑用手机感应明暗和拿法", "The computer feels light and tilt through the phone")
+        DeviceKind.PRINTER -> say("电脑打印出来是手机里的 PDF", "What the computer prints becomes a PDF here")
         else -> ""
     }
 
@@ -717,6 +808,9 @@ object Texts {
         Reason.USB_RESTARTED -> say("USB 先停用了", "USB is off for now")
         Reason.NO_DIRECT -> say("这台设备没有 Wi-Fi 直连", "This device has no Wi-Fi Direct")
         Reason.OLD_ANDROID -> say("要安卓 13 以上", "Takes Android 13 or newer")
+        Reason.NO_INFRARED -> say("这台手机没有红外头", "This phone has no infrared lamp")
+        Reason.NO_LOW_ENERGY -> say("这台设备没有低功耗蓝牙", "This device has no Bluetooth Low Energy")
+        Reason.NO_SENSORS -> say("这台设备没有这些传感器", "This device has no such sensors")
         Reason.NO_NFC -> say("这台设备没有 NFC", "This device has no NFC")
         Reason.BEFORE_ANDROID_11 -> say("要安卓 11 以上", "Takes Android 11 or newer")
         Reason.PROBE_FAILED -> say("检测时内核报错，不确定能不能用", "The kernel reported an error, so it may not work")
@@ -727,6 +821,7 @@ object Texts {
         ComboProblem.NOT_BUILT_IN -> say("有的功能还没做好", "One of them isn't ready yet")
         ComboProblem.NOT_SUPPORTED -> say("有的这台手机不支持", "One of them isn't possible here")
         ComboProblem.TWO_DISKS -> say("U 盘和光驱只能选一个", "Pick either the drive or the disc")
+        ComboProblem.PRINTER_ALONE -> say("打印机要单独插", "The printer goes alone")
         ComboProblem.HID_SLOTS -> say("操控类最多同时 4 种，现在不够了", "No more than 4 input devices at once")
         ComboProblem.ENDPOINTS_MAYBE -> say("选得有点多，不一定插得上", "That is a lot, it may not connect")
     }

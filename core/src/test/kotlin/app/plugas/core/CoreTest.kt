@@ -141,6 +141,7 @@ class CoreTest {
         assertFalse(Compatibility.check(hid, r).blocked)
         assertEquals(listOf(ComboProblem.HID_SLOTS), Compatibility.check(hid + DeviceKind.GAMEPAD, r).problems)
         assertEquals(listOf(ComboProblem.TWO_DISKS), Compatibility.check(setOf(DeviceKind.DISK, DeviceKind.CDROM), r).problems)
+        assertEquals(listOf(ComboProblem.PRINTER_ALONE), Compatibility.check(setOf(DeviceKind.PRINTER, DeviceKind.KEYBOARD), r.copy(probes = r.probes + ("ffs" to ProbeResult.OK))).problems)
     }
 
     @Test fun everyCombinationLooksDifferentToWindows() {

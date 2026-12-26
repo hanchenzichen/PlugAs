@@ -33,6 +33,10 @@ class Devices(private val host: MainActivity) {
     fun verdict(kind: DeviceKind, report: ScanReport): Verdict = when {
         kind == DeviceKind.SCREEN -> screen()
         kind == DeviceKind.NFC_TAG -> if (Engine.touch.isPossible) Verdict(Support.YES) else Verdict(Support.NO, Reason.NO_NFC)
+        kind == DeviceKind.SMART_CARD && !Engine.desk.isPossible -> Verdict(Support.NO, Reason.NO_NFC)
+        kind == DeviceKind.SENSORS && !Engine.senses.isPossible -> Verdict(Support.NO, Reason.NO_SENSORS)
+        kind == DeviceKind.REMOTE -> if (alone(kind)) Verdict(Support.YES) else Verdict(Support.NO, Reason.NO_INFRARED)
+        kind == DeviceKind.BEACON -> if (alone(kind)) Verdict(Support.YES) else Verdict(Support.NO, Reason.NO_LOW_ENERGY)
         kind == DeviceKind.SECURITY_KEY && Build.VERSION.SDK_INT < 30 -> Verdict(Support.NO, Reason.BEFORE_ANDROID_11)
         else -> Compatibility.verdict(kind, report)
     }
@@ -52,6 +56,9 @@ class Devices(private val host: MainActivity) {
 
     /** Can be used by touching, which takes neither root nor a cable. */
     fun touching(kind: DeviceKind) = Engine.touch.isPossible && (kind == DeviceKind.NFC_TAG || kind == DeviceKind.SECURITY_KEY && Build.VERSION.SDK_INT >= 30)
+
+    /** Can be used by the phone alone, with nothing at the other end that has to agree. */
+    fun alone(kind: DeviceKind) = Alone.can(kind, host)
 
     private val hasAir get() = Engine.radio != Radio.NONE && Engine.radio != Radio.CLOSED
 
@@ -175,6 +182,7 @@ class Devices(private val host: MainActivity) {
         val v = verdict(kind, report)
         when {
             Engine.isBusy -> Unit
+            alone(kind) -> host.open(Alone.screen(kind, host))
             way(kind, report) == Way.BLUETOOTH -> air(kind)
             touching(kind) && (v.support == Support.NO || kind == DeviceKind.NFC_TAG) -> touch(kind)
             // Both ways are open, and only the user knows what is at the other end.

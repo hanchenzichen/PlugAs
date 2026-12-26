@@ -11,6 +11,8 @@
 #                                                           With LAB_BROWSER=<firefox, the program itself> a website uses it too.
 #        LAB_PART=ask lab/run.sh ...                        Only a computer that asks for reports, and a cable that goes meanwhile.
 #        LAB_PART=input lab/run.sh ...                      The drawing tablet, the wheel, the knob and the receiver. Needs the Python package pynmea2.
+#        LAB_PART=print lab/run.sh ...                      The printer. Needs cups, cups-client, cups-filters, cups-ipp-utils, ipp-usb and poppler-utils.
+#        LAB_PART=card lab/run.sh ...                       The card reader, light and motion. Needs pcscd, libccid, python3-pyscard and opensc.
 #        LAB_PART=protection lab/run.sh ...                 Only what docs/PROTECTION.md lists.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab

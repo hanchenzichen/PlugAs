@@ -256,6 +256,8 @@ private val icons = mapOf(
     DeviceKind.WHEEL to R.drawable.ic_steering,
     DeviceKind.DIAL to R.drawable.ic_dial,
     DeviceKind.GPS to R.drawable.ic_satellite,
+    DeviceKind.REMOTE to R.drawable.ic_remote,
+    DeviceKind.BEACON to R.drawable.ic_beacon,
     DeviceKind.DISK to R.drawable.ic_hard_drive,
     DeviceKind.CDROM to R.drawable.ic_album,
     DeviceKind.SERIAL to R.drawable.ic_terminal,
@@ -266,6 +268,7 @@ private val icons = mapOf(
     DeviceKind.WEBCAM to R.drawable.ic_videocam,
     DeviceKind.SECURITY_KEY to R.drawable.ic_key,
     DeviceKind.SMART_CARD to R.drawable.ic_card,
+    DeviceKind.SENSORS to R.drawable.ic_sensors,
     DeviceKind.NFC_TAG to R.drawable.ic_contactless,
     DeviceKind.PRINTER to R.drawable.ic_print,
 )

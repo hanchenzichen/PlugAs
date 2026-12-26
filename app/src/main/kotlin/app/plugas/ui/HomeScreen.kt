@@ -60,6 +60,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
         if (report == null || !ready) {
             if (!asking) add(left, rootCard(), 18)
             if (!asking) bluetoothCard()
+            if (!asking) printed(left)
             preview()
             return
         }
@@ -91,6 +92,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             if (open) add(side, button(Texts.RECOVER_SHORT, Kit.Look.PLAIN, R.drawable.ic_settings_backup_restore) { if (!Engine.isBusy) host.recover() }, 12)
             add(side, text(Texts.UNTESTED_SHORT, 12f, color.faint).apply { gravity = Gravity.CENTER }, 16)
         }
+        printed(side)
         for (i in from until left.childCount) left.getChildAt(i).alpha = if (idle) 1f else 0.35f
         right.alpha = if (idle) 1f else 0.35f
     }
@@ -153,7 +155,8 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private fun bluetoothCard() = with(kit) {
         val kinds = WirelessHid.kinds.filter { devices.wireless(it) }.sorted()
         val touched = listOf(DeviceKind.NFC_TAG, DeviceKind.SECURITY_KEY).filter { devices.touching(it) }
-        if (kinds.isEmpty() && touched.isEmpty()) return@with
+        val alone = listOf(DeviceKind.REMOTE, DeviceKind.BEACON).filter { devices.alone(it) }
+        if (kinds.isEmpty() && touched.isEmpty() && alone.isEmpty()) return@with
         fun line(all: List<DeviceKind>, how: String, go: (DeviceKind) -> Unit) = row(*(all.map { k ->
             column(
                 chip(iconOf(k), Tone.of(k).fill, Tone.of(k).ink, if (host.resources.configuration.screenWidthDp < 360) 44 else 52),
@@ -169,6 +172,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             text(Texts.BT_FREE_TITLE, 20f, bold = true),
             *(if (kinds.isEmpty()) emptyArray() else arrayOf<View>(way(R.drawable.ic_bluetooth, Texts.WAY_BLUETOOTH), line(kinds, Texts.OVER_BLUETOOTH) { devices.air(it) })),
             *(if (touched.isEmpty()) emptyArray() else arrayOf<View>(way(R.drawable.ic_contactless, Texts.WAY_NFC), line(touched, Texts.OVER_NFC) { devices.touch(it) })),
+            *(if (alone.isEmpty()) emptyArray() else arrayOf<View>(way(R.drawable.ic_mobile, Texts.WAY_ALONE), line(alone, Texts.WAY_ALONE) { if (!Engine.isBusy) host.open(Alone.screen(it, host)) })),
             gap = 12,
         ), 12)
         if (last != null) lastUsed(left, null)
@@ -219,7 +223,7 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private fun big(report: ScanReport): View = with(kit) {
         val tone = Tone.CONTROL
         val words = text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true)
-        val kinds = devices.sorted(Category.CONTROL, report).chunked(4).map { some -> row(*some.map { round(it, report).at(weighted()) }.toTypedArray()).apply { gravity = Gravity.TOP } }
+        val kinds = devices.sorted(Category.CONTROL, report).let { it.chunked((it.size + 1) / 2) }.map { some -> row(*some.map { round(it, report).at(weighted()) }.toTypedArray()).apply { gravity = Gravity.TOP } }
         val ways = devices.ways(report, tone.ink, tone.deep) { refresh() }
         val content = column(words, ways, *kinds.toTypedArray(), gap = 14).pad(20, 18)
         FrameLayout(host).apply {
@@ -271,6 +275,22 @@ class HomeScreen(host: MainActivity) : Screen(host) {
             tappable(Texts.name(c) + ", " + note) { visit(c) }
             if (wide && open == c) isSelected = true
         }
+    }
+
+    /** Printed pages stay after the printer is unplugged. */
+    private fun printed(to: LinearLayout) = with(kit) {
+        val all = Engine.tray.papers
+        if (all.isEmpty()) return@with
+        add(to, row(
+            icon(R.drawable.ic_print, color.text, 26),
+            text(Texts.PRINTS, 16f, bold = true).at(weighted()),
+            text("${all.size}", 15f, color.faint).at(wrap()),
+            gap = 14,
+        ).pad(18, 12).apply {
+            minimumHeight = dp(64)
+            background = pressable(color.card, 24, color.text)
+            tappable("${Texts.PRINTS}, ${all.size}") { host.open(PrintsScreen(host)) }
+        }, 12)
     }
 
     private fun lastUsed(to: LinearLayout, report: ScanReport?) = with(kit) {

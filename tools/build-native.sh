@@ -9,7 +9,7 @@ build() { # Android's name, compiler, the kernel's headers...
   local headers=(); for h in "$@"; do headers+=(-isystem "$h"); done
   mkdir -p "$out/lib/$abi"
   # Android only unpacks files that are called lib*.so. Newer phones have memory pages of 16 KB.
-  for name in plugcam plugsnd plughid plugscreen plugshell; do "$cc" -Os -Wall -Wextra -static -nostdlib -nostdinc -fno-asynchronous-unwind-tables -fno-ident -fno-stack-protector -no-pie -fno-pie \
+  for name in plugcam plugsnd plughid plugscreen plugshell plugwait; do "$cc" -Os -Wall -Wextra -static -nostdlib -nostdinc -fno-asynchronous-unwind-tables -fno-ident -fno-stack-protector -no-pie -fno-pie \
     -ffunction-sections -Wl,--gc-sections,--build-id=none,-z,max-page-size=16384,-z,noexecstack -s \
     -isystem "$root/native/nolibc" "${headers[@]}" -o "$out/lib/$abi/lib$name.so" "$root/native/$name.c" -lgcc; done
 }

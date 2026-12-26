@@ -36,14 +36,17 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **Racing games:** the phone is a steering wheel. Turn the phone to steer, with gas and brake on the screen. In other games the gamepad can aim by moving the phone.
 - **Volume and long pages:** the phone is a knob on your desk. Over Bluetooth it takes no root.
 - **A computer that doesn't know where it is:** the phone is a GPS receiver for map software.
+- **Keeping a page as a PDF:** the phone is a printer, and whatever the computer prints becomes a PDF on the phone. By cable.
+- **A program that wants a card reader:** hold the card to the back of the phone and use your usual program. Bank cards are refused.
+- **The TV remote is lost:** a phone with an infrared lamp switches the TV, changes channels and volume, without root and without connecting anything.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
 
-- **A phone without root:** keyboard, mouse, gamepad, scanner and knob work over Bluetooth, and the app checks that. Where the maker left that part of Android out, Bluetooth Low Energy stands in. With NFC the phone can also be a tag with your card or a link, and a security key, by touch.
+- **A phone without root:** keyboard, mouse, gamepad, scanner and knob work over Bluetooth, and the app checks that. Where the maker left that part of Android out, Bluetooth Low Energy stands in. With NFC the phone can also be a tag with your card or a link, and a security key, by touch. With an infrared lamp it is a TV remote, and it can call out as a Bluetooth beacon.
 - **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. NFC answers only after you tap Start and while the app is in sight; it gives away only the lines you wrote, and the app never reads anyone's card. It asks for your location only on the GPS receiver's page, tells it only to the computer at the cable, stops when you leave the page, and neither keeps it nor sends it anywhere else. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. NFC answers only after you tap Start and while the app is in sight; it gives away only the lines you wrote. Cards are read only while the phone is a card reader; what they say goes straight to the computer, the phone neither looks at it nor keeps it, and bank cards are always refused. Printed PDFs stay in the app's own space, where no other app sees them until you open, share or save one. It asks for your location only on the GPS receiver's page, tells it only to the computer at the cable, stops when you leave the page, and neither keeps it nor sends it anywhere else. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
 
 ## Getting started
 
@@ -88,13 +91,21 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | Sound card | The phone plays the computer's sound, and its microphone records for the computer; each can be turned off | No | Sound passed both ways; the phone's own loudspeaker and microphone not tried | Untested |
 | Security key | Signs in to websites and SSH; read the address and give your finger on the phone each time; see and delete what is kept | No; by cable or NFC | Firefox and three sign-in programs on Linux register and sign in; Windows and a real finger not tried | Untested |
 | NFC tag | A touch gives a link or your card; an iPhone takes links and numbers only | Over NFC | Not applicable; read with programs that others wrote, a real touch not tried | Untested |
-| Card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
+| Printer | What the computer prints becomes a PDF; open, share, save or delete it. Goes alone, not together with others | No | Passed: Linux prints text and pictures in colour and grey without a driver, and a document of 24 MB arrives byte for byte; Windows and Mac not tried | Untested |
+| Card reader | Hold a card to the back of the phone; it only reads, and never bank cards | No | Passed with a played card; real cards and the phone's NFC not tried; Linux needs three lines first (see below) | Untested |
+| Light and motion | Lends the phone's sense of light and tilt to the computer, up to ten times a second | No | Passed, the phone's own sensors not tried | Untested |
+| Infrared remote | Power, channels, volume and menu for TVs: 50 sets of codes for 8 makers, try the next if one does nothing | Not needed, infrared | Not applicable; only the codes were checked, no real TV | Untested |
+| Beacon | Calls out a place number or a link again and again for apps nearby; stops when you leave the page | Over Low Energy | Not applicable; only what it calls was checked, no real Bluetooth | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
 
 For Bluetooth, the virtual machine shows that a Linux computer understands what is sent: it finds the keyboard, mouse, media keys and gamepad. Android's own Bluetooth was only tried against a stand-in, so pairing and connecting still need a real phone. The same goes for Low Energy, which was tried against a played computer only. The touchscreen stays on the cable, because tests showed that Linux and Android would otherwise lose the mouse and the gamepad.
 
-Several can be plugged in together, up to four of the first five. The app is in English and Simplified Chinese and follows the phone's language.
+Several can be plugged in together, up to four of those for control. The printer is the exception: Linux takes over the whole device to print, and a keyboard or mouse beside it falls silent. The app is in English and Simplified Chinese and follows the phone's language.
+
+### The card reader on Linux
+
+Windows and Mac are documented to take any reader of this kind (not tried). Linux keeps a list of models, so this has to be added once: open `/etc/libccid_Info.plist`, and at the top of the lists `ifdVendorID`, `ifdProductID` and `ifdFriendlyName` add `<string>0x1D6B</string>`, `<string>0x0104</string>` and `<string>PlugAs Card Reader</string>`. Then restart pcscd.
 
 ## Why it is hard to lose your USB
 
@@ -113,7 +124,7 @@ USB debugging and file transfer pause while a device is plugged in, and come bac
 
 ## What it won't do
 
-- Copy access cards, transport cards or bank cards.
+- Copy access cards, transport cards or bank cards. The card reader only passes on what a card answers; it writes nothing and breaks no protected card.
 - Run attack scripts the moment it is plugged in.
 - Pretend to be another brand's device, or get around a game console's restrictions.
 
@@ -139,4 +150,4 @@ Before changing code, read the rules in [CLAUDE.md](CLAUDE.md). All three kinds 
 
 GPL-3.0, see [LICENSE](LICENSE).
 
-The approach was learned from tejado's [USB Gadget Tool](https://github.com/tejado/android-usb-gadget) (GPL-3.0): separate gadgets through ConfigFS, reading node numbers from the kernel, and routing keyboard lights over the control pipe. The code of PlugAs is newly written. Keyboard layouts are taken from [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) ([license](docs/licenses/xkeyboard-config.txt)) and checked against the Windows tables listed on [kbdlayout.info](https://kbdlayout.info/). Icons come from Google's [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0).
+The approach was learned from tejado's [USB Gadget Tool](https://github.com/tejado/android-usb-gadget) (GPL-3.0): separate gadgets through ConfigFS, reading node numbers from the kernel, and routing keyboard lights over the control pipe. The code of PlugAs is newly written. Keyboard layouts are taken from [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) ([license](docs/licenses/xkeyboard-config.txt)) and checked against the Windows tables listed on [kbdlayout.info](https://kbdlayout.info/). Remote control codes are taken from the [Flipper Zero firmware](https://github.com/flipperdevices/flipperzero-firmware) (GPL-3.0), and the menu keys of Samsung and LG from Home Assistant's [infrared-protocols](https://github.com/home-assistant-libs/infrared-protocols) (MIT). Icons come from Google's [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0).

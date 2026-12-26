@@ -21,6 +21,8 @@ import app.plugas.core.ScanReport
 import app.plugas.core.Wire
 import app.plugas.core.key.Ctap
 import app.plugas.core.key.KeyHid
+import app.plugas.core.nfc.CardReader
+import app.plugas.core.print.UsbPrinter
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -62,6 +64,19 @@ object Engine : ScreenLink.Events {
 
     /** Between the computer and [keys], while this phone is a security key. */
     @Volatile private var keyWire: KeyHid? = null
+
+    /** What was printed stays there after the printer is gone. */
+    val tray by lazy { PrintTray(app, { onLog(it) }, { main.post { changed() } }) }
+    @Volatile private var printWire: UsbPrinter? = null
+
+    /** Where cards lie while the phone is a card reader. */
+    lateinit var desk: CardDesk
+        private set
+    @Volatile private var cardWire: CardReader? = null
+
+    /** What the computer gets of the phone's sensors. */
+    lateinit var senses: SenseFeed
+        private set
 
     /** What the computer sees of the phone's camera. */
     val feed by lazy { Feed(app) { send(DeviceKind.WEBCAM, it) } }
@@ -141,6 +156,8 @@ object Engine : ScreenLink.Events {
     fun init(context: Application) {
         app = context
         bluetooth = BluetoothLink(context, this)
+        senses = SenseFeed(context) { changed() }
+        desk = CardDesk(context, { onLog(it) }, { main.post { changed() } })
         touch = TouchLink(context, this, { keys }) {
             main.post {
                 given++
@@ -206,6 +223,8 @@ object Engine : ScreenLink.Events {
         guest = null
         // The computer may ask before plugging in is over, so whoever answers has to be there first.
         if (by == Way.USB && DeviceKind.SECURITY_KEY in request.kinds) keyWire = KeyHid(Ctap(keys)) { usb.send(DeviceKind.SECURITY_KEY, it) }
+        if (by == Way.USB && DeviceKind.PRINTER in request.kinds) printWire = tray.start { usb.send(DeviceKind.PRINTER, it) }
+        if (by == Way.USB && DeviceKind.SMART_CARD in request.kinds) cardWire = desk.start { usb.send(DeviceKind.SMART_CARD, it) }
         run({
             try {
                 link.plug(request)
@@ -220,17 +239,23 @@ object Engine : ScreenLink.Events {
                 trialEnd = if (request.trialSeconds > 0) SystemClock.elapsedRealtime() + request.trialSeconds * 1000L else 0
                 if (trialEnd != 0L) stayAwake()
                 startService()
+                if (by == Way.USB && DeviceKind.SENSORS in request.kinds) senses.start { usb.send(DeviceKind.SENSORS, it) }
                 if (host.isNotEmpty()) connect(host)
             } else {
                 phase = Phase.IDLE
-                closeKey()
+                closeWires()
             }
         }
     }
 
-    private fun closeKey() {
+    private fun closeWires() {
         keyWire?.close()
         keyWire = null
+        printWire?.close()
+        printWire = null
+        if (cardWire != null) desk.stop()
+        senses.stop()
+        cardWire = null
     }
 
     /** Android gives an app no reason. With root its own log may have one. */
@@ -404,7 +429,7 @@ object Engine : ScreenLink.Events {
         linkState = LinkState.WAITING
         PlugService.stop()
         sound.stop()
-        closeKey()
+        closeWires()
         if (away) main.postDelayed(rest, REST_MS)
     }
 
@@ -468,6 +493,8 @@ object Engine : ScreenLink.Events {
         // Sound can't wait for whatever the screens are doing.
         if (kind == DeviceKind.SOUND_CARD) return sound.heard(data)
         if (kind == DeviceKind.SECURITY_KEY) return keyWire?.heard(data) ?: Unit
+        if (kind == DeviceKind.PRINTER) return printWire?.heard(data) ?: Unit
+        if (kind == DeviceKind.SMART_CARD) return cardWire?.heard(data) ?: Unit
         main.post {
             if (kind == DeviceKind.WEBCAM) {
                 feed.ask(PictureSize.parse(Wire.decodeText(data)))

@@ -53,7 +53,7 @@ class GadgetController(
             throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
         }
         val image = checkImage(request)
-        for ((kind, program) in listOf(DeviceKind.WEBCAM to paths.plugcam, DeviceKind.SOUND_CARD to paths.plugsnd)) {
+        for ((kind, program) in listOf(DeviceKind.WEBCAM to paths.plugcam, DeviceKind.SOUND_CARD to paths.plugsnd) + DeviceKind.pluggable.filter { PipeDevice.of(it) != null }.map { it to paths.plugwait }) {
             if (kind in request.kinds && !program.canExecute()) throw PlugException(PlugError.NO_PROGRAM, program.path)
         }
         if (hasLeftovers()) recover()
@@ -66,7 +66,7 @@ class GadgetController(
         try {
             build(request, image)
         } catch (e: IOException) {
-            GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+            dismantle()
             throw PlugException(PlugError.BUILD_FAILED, e.message.orEmpty(), e)
         }
 
@@ -77,7 +77,7 @@ class GadgetController(
             startWatchdog(ours, systemDir, controller)
         } catch (e: IOException) {
             // Without the safety net nothing is switched.
-            GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+            dismantle()
             journal.endSession()
             throw PlugException(PlugError.BUILD_FAILED, e.message.orEmpty(), e)
         }
@@ -138,10 +138,14 @@ class GadgetController(
         if (plugged != null) return true
         // Nothing of ours was ever in there, and there it is better not to touch anything.
         if (scanner.room().let { it == Room.SINGLE || it == Room.REFUSED }) throw PlugException(PlugError.USB_CLOSED, "recover")
-        if (!hasLeftovers() && systemConnected()) return true
+        if (!hasLeftovers()) {
+            // The watchdog puts the phone's USB back, but these are left to us.
+            PipeFiles.clear(paths, exec)
+            if (systemConnected()) return true
+        }
         val gadgets = scanner.readGadgets()
         val controller = pickController(gadgets) ?: return false
-        GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+        dismantle()
         if (systemConnected()) return true
         // Android always calls its own gadget g1; fall back to one that is ready to connect.
         val system = gadgets.filter { it.name != NAME && it.linked.isNotEmpty() }
@@ -164,6 +168,13 @@ class GadgetController(
         return GadgetFs.read(File(paths.controllers, "${p.controller}/state")).ifEmpty { STATE_UNKNOWN }
     }
 
+    /** How much goes into one packet at the speed that phone and computer have agreed on. */
+    fun packetSize(): Int = when (GadgetFs.read(File(paths.controllers, "${plugged?.controller}/current_speed"))) {
+        "low-speed", "full-speed" -> 64
+        "super-speed", "super-speed-plus" -> 1024
+        else -> 512
+    }
+
     /** The phone's own gadget and how its connection to the computer stands. */
     fun systemPort(): SystemPort {
         val g = scanner.readGadgets().firstOrNull { it.name != NAME && it.controller.isNotEmpty() }
@@ -183,7 +194,7 @@ class GadgetController(
         scanner.readGadgets().any { it.name != NAME && it.controller.isNotEmpty() }
 
     private fun restore(system: String, controller: String, keepGadget: Boolean = false): Boolean {
-        if (keepGadget) disconnect() else GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+        if (keepGadget) disconnect() else dismantle()
         val back = system.isEmpty() || reconnect(File(paths.gadgets, system), controller)
         val released = GadgetFs.read(File(ours, "UDC")).isEmpty()
         if (back && released) {
@@ -320,8 +331,21 @@ class GadgetController(
             val function = File(ours, "functions/${functionName(kind)}")
             GadgetFs.mkdir(function)
             configure(kind, function, request, image)
+            // The kernel wants to know what the device looks like before it is connected.
+            PipeDevice.of(kind)?.let { pipes[kind] = PipeFiles.mount(paths, kind, it, function.name.substringAfter('.'), exec) }
             GadgetFs.link(File(config, function.name), function)
         }
+    }
+
+    /** The devices that go through FunctionFS, while a gadget is there. */
+    val pipes = HashMap<DeviceKind, PipeFiles>()
+
+    /** Takes our gadget apart. The files of FunctionFS must be closed by now, all but the one we hold. */
+    private fun dismantle() {
+        GadgetFs.dismantle(ours).forEach { log("clean-up: $it") }
+        for (p in pipes.values) p.remove()
+        pipes.clear()
+        PipeFiles.clear(paths, exec)
     }
 
     private fun configure(kind: DeviceKind, dir: File, request: PlugRequest, image: File?) {
@@ -382,6 +406,7 @@ class GadgetController(
                 DeviceKind.SERIAL, DeviceKind.GPS -> File(paths.dev, "ttyGS" + number("port_num"))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
                 DeviceKind.WEBCAM -> File(paths.dev, videoNode())
+                DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS -> pipes.getValue(kind).dir
                 DeviceKind.SOUND_CARD -> File(paths.dev, "snd/pcmC${soundCard()}D0c")
                 else -> null
             } ?: continue
@@ -489,6 +514,9 @@ class GadgetController(
             DeviceKind.WHEEL -> "hid.wheel"
             DeviceKind.DIAL -> "hid.dial"
             DeviceKind.GPS -> "acm.gps"
+            DeviceKind.PRINTER -> "ffs.plugas-printer"
+            DeviceKind.SMART_CARD -> "ffs.plugas-card"
+            DeviceKind.SENSORS -> "ffs.plugas-sensors"
             else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
         }
 
@@ -509,6 +537,9 @@ class GadgetController(
             DeviceKind.WHEEL -> "Wheel"
             DeviceKind.DIAL -> "Dial"
             DeviceKind.GPS -> "GPS"
+            DeviceKind.PRINTER -> "Printer"
+            DeviceKind.SMART_CARD -> "Card"
+            DeviceKind.SENSORS -> "Sensors"
             else -> kind.name
         }
 

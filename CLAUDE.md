@@ -20,6 +20,9 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
 
+- Devices for which the kernel has no driver (`core/Pipes.kt`, FunctionFS): the printer, the card reader, light and motion. The helper only moves bytes (`RootHelper.Pipes`); everything that understands them runs in the app: `core/print/` with `PrintTray` and `ui/PrintPanel.kt`, `core/nfc/CardReader.kt` with `CardDesk` and `ui/CardPanel.kt`, `core/Senses.kt` with `SenseFeed` and `ui/SensePanel.kt`. A new connection is always announced to the app, and nothing of the last one may leak into it. Nobody may ever wait by reading the control file `ep0`: the read keeps a kernel lock that taking the device away needs, and USB hangs. `native/plugwait.c` waits instead.
+- `ui/AloneScreens.kt`: what the phone does with nothing plugged in, the infrared remote (`core/Infrared.kt`) and the beacon (`core/Beacon.kt`).
+
 - The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root, and a second copy of it the way back for fingers (`TouchBack.kt`, off unless the user turns it on before connecting); `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `core/screen/Edid.kt` what an upright screen says about itself (check it with `edid-decode -c`), `ui/ScreenPanel.kt` the screen.
 
 - More input: `ui/InputPanels.kt` (drawing tablet, wheel, knob), `ui/Motion.kt` with `core/Tilt.kt` (what moving the phone means), `ui/GpsPanel.kt` with `core/Nmea.kt`.
@@ -68,12 +71,14 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Worked on one real phone (Android 13, Linux 4.19) with a Windows computer: the second screen, picture and sound, with `WfdGate` as root. Delay not measured. On the same phone `registerApp` answers false and the "registered" callback comes later, so the answer is never trusted (0.5.2, not tried on the phone yet).
 - Proven in the lab too (`LAB_PART=room`, kernel with `lab/one-gadget.patch`): the crash of phones that hold one gadget, and that nothing of ours leads to it.
 - Proven in the lab too (`LAB_PART=input`): drawing tablet, wheel, knob, GPS receiver. Pens, motion sensors, satellites and `LowEnergyDevice` were tried only against stand-ins.
+- Proven in the lab too (`LAB_PART=print`, needs `apt install cups cups-client cups-filters cups-ipp-utils ipp-usb poppler-utils` and CONFIG_INET_DIAG; `LAB_PART=card`, needs `pcscd libccid python3-pyscard opensc` and the HID sensor drivers): the printer against ipp-usb, CUPS and the test for driverless printers; the card reader against pcscd with played cards; light and motion through Linux's own drivers.
+- Tried only against a stand-in: the infrared lamp, the beacon, `CardDesk` (the phone's NFC reader), `SenseFeed`.
 - Tried only against a stand-in: `ui/Lens.kt`, the phone's camera itself.
 - From documentation only: Android's `svc usb` fallback, HID slot limit on vendor kernels, the settings pages for tethering and Android's own webcam.
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, `LAB_PART=sound`, `LAB_PART=key`, `LAB_PART=ask` and `LAB_PART=input`, which the full run leaves out, and `lab/nfc.sh`; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists, `LAB_PART=room` for phones that hold one gadget only) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, `LAB_PART=sound`, `LAB_PART=key`, `LAB_PART=ask` and `LAB_PART=input`, which the full run leaves out, and `lab/nfc.sh`; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=print` and `LAB_PART=card` for the devices that go through FunctionFS, `LAB_PART=protection` for what `docs/PROTECTION.md` lists, `LAB_PART=room` for phones that hold one gadget only) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

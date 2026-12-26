@@ -14,6 +14,9 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -189,6 +192,7 @@ class RootHelper(
                 channels[kind] = when (kind) {
                     DeviceKind.WEBCAM -> Camera(node, controller.streamingInterface()).start()
                     DeviceKind.SOUND_CARD -> Sound(node).start()
+                    DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS -> Pipes(kind, controller.pipes.getValue(kind))
                     else -> Channel(kind, node)
                 }
             }
@@ -638,6 +642,268 @@ class RootHelper(
     }
 
     /**
+     * A device whose pipes we move ourselves: see [PipeDevice]. What the bytes mean is up to the app. A
+     * message is the number of a pipe and then its data. A number alone says to the app that the pipe
+     * starts anew, and from the app that one message of that pipe has been dealt with, so that a long
+     * document never piles up here or there.
+     */
+    private inner class Pipes(private val kind: DeviceKind, private val files: PipeFiles) : Port {
+        @Volatile private var open = true
+        @Volatile override var delivered = 0
+            private set
+        private val channels = CopyOnWriteArrayList<FileChannel>()
+        private val pipes = files.device.endpoints
+        private val toComputer = List(pipes.size) { ArrayBlockingQueue<ByteArray>(PIPE_QUEUE) }
+        private val room = List(pipes.size) { Semaphore(PIPE_AHEAD) }
+
+        /** The size of one packet on this cable, or 0 while no computer has switched the device on. */
+        private var packet = 0
+
+        /** Goes up whenever a computer switches the device on or off. */
+        private var turns = 0
+        private val turning = Object()
+
+        /** At which turn each pipe was last heard, and whether the app knows when that is over. */
+        private val heardAt = IntArray(pipes.size)
+        private val isFresh = BooleanArray(pipes.size) { true }
+
+        /** Which pipes are waiting for the computer just now. */
+        private val reading = arrayOfNulls<FileChannel>(pipes.size)
+
+        /** The newest report of each kind, for a computer that asks instead of waiting. */
+        private val last = ConcurrentHashMap<Int, ByteArray>()
+
+        /** Tells when there is something to read on the control file. */
+        @Volatile private var watcher: Process? = null
+
+        /** Last, because they use everything above. */
+        private val threads = pipes.indices.map { n -> thread(name = "$kind-$n", isDaemon = true) { if (pipes[n].toComputer) write(n) else read(n) } } +
+            thread(name = "$kind-control", isDaemon = true) { control() }
+
+        override val name: String get() = kind.name
+        override val isClosed: Boolean get() = threads.none { it.isAlive }
+        override fun checkStall() = Unit
+
+        override fun send(data: ByteArray) {
+            val pipe = data.firstOrNull()?.toInt() ?: return
+            when {
+                pipe !in pipes.indices -> Unit
+                !pipes[pipe].toComputer -> if (room[pipe].availablePermits() < PIPE_AHEAD) room[pipe].release()
+                pipes[pipe].interrupt -> {
+                    // Only the newest value counts, and nobody has to be there.
+                    if (data.size > 1) last[data[1].toInt()] = data.copyOfRange(1, data.size)
+                    while (!toComputer[pipe].offer(data)) toComputer[pipe].poll()
+                }
+                !toComputer[pipe].offer(data) -> log("$kind: pipe $pipe is full")
+            }
+        }
+
+        private fun turn(size: Int) {
+            val stale = synchronized(turning) {
+                // Answers to a computer that is gone.
+                for (queue in toComputer) queue.clear()
+                packet = size
+                turns++
+                turning.notifyAll()
+                reading.filterIndexed { n, _ -> !isFresh[n] }
+            }
+            // A read that began a moment too late doesn't break by itself: it would wait for the next connection.
+            for (channel in stale) {
+                try {
+                    channel?.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+
+        /**
+         * Waits for a computer, and tells the app when it isn't the same connection as before: half a
+         * question must not mix with the next one. One packet at a time then, because a computer doesn't say
+         * when a message ends that fills its last packet, and a longer read would wait for ever.
+         */
+        private fun ready(n: Int, channel: FileChannel): Int {
+            synchronized(turning) {
+                if (packet > 0 && turns == heardAt[n]) {
+                    reading[n] = channel
+                    return packet
+                }
+            }
+            fresh(n)
+            synchronized(turning) {
+                while (packet == 0 && open) turning.wait(1000)
+                heardAt[n] = turns
+                reading[n] = channel
+                return packet
+            }
+        }
+
+        /** A pipe broke. The news why may come a moment later, and must not be taken for the next connection. */
+        private fun broken(n: Int) {
+            fresh(n)
+            synchronized(turning) {
+                if (turns == heardAt[n] && open) turning.wait(1000)
+            }
+        }
+
+        /**
+         * The first data of a connection can overtake the news that there is one: computers switch a device
+         * on two or three times in a row and then ask at once.
+         */
+        private fun settle(n: Int) {
+            Thread.sleep(SETTLE_MS)
+            synchronized(turning) {
+                heardAt[n] = turns
+                isFresh[n] = false
+            }
+        }
+
+        private fun fresh(n: Int) {
+            synchronized(turning) {
+                if (isFresh[n]) return
+                isFresh[n] = true
+            }
+            event(Wire.EVENT_DATA, Wire.encodeData(kind, byteArrayOf(n.toByte())))
+        }
+
+        private fun control() {
+            while (open) {
+                try {
+                    val program = ProcessBuilder(paths.plugwait.path, files.news.path).redirectErrorStream(true).start()
+                    watcher = program
+                    if (!open) program.destroy()
+                    listen(program)
+                    program.destroy()
+                } catch (e: IOException) {
+                    if (open) log("$kind watcher: $e")
+                }
+                if (!rest()) return
+            }
+        }
+
+        private fun listen(program: Process) {
+            while (open && program.inputStream.read() >= 0) {
+                news()
+                program.outputStream.write(0)
+                program.outputStream.flush()
+            }
+        }
+
+        /** Reads one piece of news. If there is more, the watcher says so at once. */
+        private fun news() {
+            val buffer = ByteBuffer.allocate(PipeFiles.EVENT_BYTES)
+            try {
+                if (files.control.read(buffer) < PipeFiles.EVENT_BYTES) return
+                val event = buffer.array()
+                when (PipeFiles.type(event)) {
+                    PipeFiles.EVENT_ENABLE -> turn(controller.packetSize())
+                    PipeFiles.EVENT_DISABLE -> turn(0)
+                    PipeFiles.EVENT_SETUP -> answer(PipeFiles.setup(event))
+                }
+            } catch (e: IOException) {
+                if (open && files.control.isOpen) log("$kind control: $e")
+            }
+        }
+
+        private fun answer(ask: PipeDevice.Setup) {
+            val data = files.device.answer(ask, last)
+            // Going the wrong way is how FunctionFS says no.
+            val answering = ask.toComputer == (data != null)
+            try {
+                if (answering) files.control.write(ByteBuffer.wrap(data?.copyOf(minOf(data.size, ask.length)) ?: ByteArray(1)))
+                else files.control.read(ByteBuffer.allocate(maxOf(1, ask.length)))
+            } catch (e: IOException) {
+                if (data != null && open) log("$kind answer: $e")
+            }
+        }
+
+        private fun read(n: Int) = pipe(n) { channel ->
+            val buffer = ByteBuffer.allocateDirect(PipeDevice.LARGEST_PACKET)
+            while (open) {
+                room[n].acquire()
+                var got = 0
+                try {
+                    (buffer as Buffer).clear()
+                    (buffer as Buffer).limit(ready(n, channel))
+                    if (!open) return@pipe
+                    got = channel.read(buffer)
+                } catch (e: IOException) {
+                    broken(n)
+                    throw e
+                } finally {
+                    synchronized(turning) { reading[n] = null }
+                    if (got <= 0) room[n].release()
+                }
+                if (got <= 0) continue
+                if (isFresh[n]) settle(n)
+                val data = ByteArray(got + 1)
+                data[0] = n.toByte()
+                (buffer as Buffer).flip()
+                buffer.get(data, 1, got)
+                event(Wire.EVENT_DATA, Wire.encodeData(kind, data))
+            }
+        }
+
+        private fun write(n: Int) = pipe(n) { channel ->
+            while (open) {
+                val data = toComputer[n].poll(200, TimeUnit.MILLISECONDS) ?: continue
+                var at = 1
+                while (at < data.size) {
+                    // A computer waits for more after a full packet, so the last one is never full.
+                    val left = data.size - at
+                    val size = if (files.device.stream && left % PipeDevice.SMALLEST_PACKET == 0) left - 1 else left
+                    at += channel.write(ByteBuffer.wrap(data, at, size))
+                }
+                delivered++
+            }
+        }
+
+        /** Opens a pipe again each time that the computer went away in the middle. */
+        private fun pipe(n: Int, work: (FileChannel) -> Unit) {
+            while (open) {
+                try {
+                    files.open(n).use { channel ->
+                        channels.add(channel)
+                        try {
+                            work(channel)
+                        } finally {
+                            channels.remove(channel)
+                        }
+                    }
+                } catch (_: InterruptedException) {
+                    return
+                } catch (e: IOException) {
+                    if (pipes[n].toComputer) toComputer[n].clear()
+                    // Without a computer every pipe ends like this, so only surprises are worth a line.
+                    if (open && hostReady) log("$kind pipe $n: $e")
+                }
+                if (!rest()) return
+            }
+        }
+
+        private fun rest(): Boolean = try {
+            Thread.sleep(200)
+            true
+        } catch (_: InterruptedException) {
+            false
+        }
+
+        override fun close(): Boolean {
+            open = false
+            watcher?.destroy()
+            turn(0)
+            for (attempt in 0 until 10) {
+                if (isClosed) return true
+                for (t in threads) t.interrupt()
+                for (c in channels) runCatching { c.close() }
+                runCatching { files.control.close() }
+                for (t in threads) t.join(50)
+            }
+            log("$kind: a pipe would not close")
+            return isClosed
+        }
+    }
+
+    /**
      * One device node with its own threads, so that a stuck computer never blocks the app.
      * File channels are used because closing one also ends a read or write that is still waiting.
      */
@@ -818,6 +1084,12 @@ class RootHelper(
         )
         private const val QUEUE = 5000
         private const val REPEAT_MILLIS = 400L
+
+        private const val PIPE_QUEUE = 256
+
+        /** Messages that the app may still be busy with before the computer has to wait. */
+        private const val PIPE_AHEAD = 256
+        private const val SETTLE_MS = 100L
 
         /** A third of a second in blocks of ten milliseconds. */
         private const val SOUND_QUEUE = 32
