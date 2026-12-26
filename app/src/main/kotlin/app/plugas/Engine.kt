@@ -23,6 +23,7 @@ import app.plugas.core.key.Ctap
 import app.plugas.core.key.KeyHid
 import app.plugas.core.nfc.CardReader
 import app.plugas.core.print.UsbPrinter
+import app.plugas.core.screen.UsbDisplay
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -77,6 +78,12 @@ object Engine : ScreenLink.Events {
     /** What the computer gets of the phone's sensors. */
     lateinit var senses: SenseFeed
         private set
+
+    /** What a computer shows on the phone over the cable. */
+    @Volatile var display: UsbDisplay? = null
+        private set
+    val isDisplayLit: Boolean get() = displaySize != null
+    val displaySize: Pair<Int, Int>? get() = display?.let { d -> synchronized(d.lock) { d.frame?.let { it.width to it.height } } }
 
     /** What the computer sees of the phone's camera. */
     val feed by lazy { Feed(app) { send(DeviceKind.WEBCAM, it) } }
@@ -225,6 +232,9 @@ object Engine : ScreenLink.Events {
         if (by == Way.USB && DeviceKind.SECURITY_KEY in request.kinds) keyWire = KeyHid(Ctap(keys)) { usb.send(DeviceKind.SECURITY_KEY, it) }
         if (by == Way.USB && DeviceKind.PRINTER in request.kinds) printWire = tray.start { usb.send(DeviceKind.PRINTER, it) }
         if (by == Way.USB && DeviceKind.SMART_CARD in request.kinds) cardWire = desk.start { usb.send(DeviceKind.SMART_CARD, it) }
+        if (by == Way.USB && DeviceKind.DISPLAY in request.kinds) {
+            display = UsbDisplay({ onLog(it) }, { usb.send(DeviceKind.DISPLAY, it) }) { main.post { changed() } }
+        }
         run({
             try {
                 link.plug(request)
@@ -256,6 +266,8 @@ object Engine : ScreenLink.Events {
         if (cardWire != null) desk.stop()
         senses.stop()
         cardWire = null
+        display?.close()
+        display = null
     }
 
     /** Android gives an app no reason. With root its own log may have one. */
@@ -494,6 +506,7 @@ object Engine : ScreenLink.Events {
         if (kind == DeviceKind.SOUND_CARD) return sound.heard(data)
         if (kind == DeviceKind.SECURITY_KEY) return keyWire?.heard(data) ?: Unit
         if (kind == DeviceKind.PRINTER) return printWire?.heard(data) ?: Unit
+        if (kind == DeviceKind.DISPLAY) return display?.heard(data) ?: Unit
         if (kind == DeviceKind.SMART_CARD) return cardWire?.heard(data) ?: Unit
         main.post {
             if (kind == DeviceKind.WEBCAM) {

@@ -23,7 +23,8 @@ import app.plugas.core.DeviceKind
  * screen in the colour of its category.
  */
 class ControlScreen(host: MainActivity) : Screen(host) {
-    private val kinds = Engine.current?.kinds.orEmpty().sorted()
+    /** The touch screen that comes with a screen on the cable belongs to its picture. */
+    private val kinds = Engine.current?.kinds.orEmpty().let { if (DeviceKind.DISPLAY in it) it - DeviceKind.TOUCHSCREEN else it }.sorted()
     private val wireless = Engine.way == Way.BLUETOOTH
     private val direct = Engine.way == Way.DIRECT
     private val touch = Engine.way == Way.NFC
@@ -53,13 +54,17 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     /** The computer's picture has the whole screen. What is above it otherwise comes and goes with a tap. */
     private var stage = false
     private var staged = false
-    private val hideBar = Runnable { showBar(false) }
+    /** Not while a trial runs: the button that keeps the device is in it. */
+    private val hideBar: Runnable = Runnable { if (Engine.trialEnd > 0) showBar(true) else showBar(false) }
     private var bar: View? = null
 
     private fun kitFor(kind: DeviceKind) = Kit(host, Palette.full(host.night, Tone.of(kind)))
 
     /** Turned sideways there is little height, and the controls need it. */
     private val low get() = host.resources.configuration.screenHeightDp < 480
+
+    /** Everything in one row. Over a picture there are more buttons, which half a screen has no room for. */
+    private val slim get() = low && (!stage || host.resources.configuration.screenWidthDp >= 560)
 
     private fun go(kind: DeviceKind) {
         if (kind == active || kind !in kinds) return
@@ -81,8 +86,8 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         root.removeAllViews()
         root.removeCallbacks(hideBar)
         bar = null
-        stage = direct && Engine.linkState == LinkState.CONNECTED
-        if (direct) {
+        stage = hosts == null && screenPanel?.showing == true
+        if (screenPanel != null || staged) {
             host.fill(stage)
             // Only once: from then on it stays as the user turns it.
             if (stage != staged) host.turn(if (stage) !host.store.screenUpright else null)
@@ -118,7 +123,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
             }
         }
         root.addView(handle, FrameLayout.LayoutParams(kit.dp(28), kit.dp(80), Gravity.END or Gravity.CENTER_VERTICAL))
-        val over = with(kit) { column(top(), trial(), stalled()).apply { setBackgroundColor(color.background and 0x00FFFFFF or 0xE6000000.toInt()) } }
+        val over = with(kit) { column(top(), trial(), stalled(), *(if (slim) emptyArray() else arrayOf<View>(tabs()))).apply { setBackgroundColor(color.background and 0x00FFFFFF or 0xE6000000.toInt()) } }
         root.addView(over, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bar = over
         status.text = state()
@@ -153,7 +158,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
             else host.turn(now.screenWidthDp <= now.screenHeightDp)
         }
         val out = button(if (touch) Texts.STOP else if (wireless || direct) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
-        if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), *fit(), turn, out, gap = 8).pad(Kit.EDGE, 2)
+        if (slim) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), *fit(), turn, out, gap = 8).pad(Kit.EDGE, 2)
         else if (stage && host.resources.configuration.screenWidthDp < 440) column(row(title.at(weighted()), out, gap = 4), state, row(android.widget.Space(host).at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
         else if (stage) column(row(title.at(weighted()), out, gap = 4), row(state.at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
         else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
@@ -162,27 +167,27 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     /** Only over the second screen: how the picture fills this one, and what the computer shows on it. */
     private fun fit(): Array<View> = if (!stage) emptyArray() else arrayOf(
         kit.iconButton(R.drawable.ic_touch_app, Texts.screenTouch(screenPanel?.touching == true), if (screenPanel?.touching == true) kit.color.text else kit.color.faint) { turnTouch() },
-        *if (!host.store.screenUpright) emptyArray() else arrayOf<View>(kit.iconButton(R.drawable.ic_rotate_right, Texts.SCREEN_TURN_PICTURE) {
+        *if (screenPanel?.turns != true) emptyArray() else arrayOf<View>(kit.iconButton(R.drawable.ic_rotate_right, Texts.SCREEN_TURN_PICTURE) {
             screenPanel?.turnPicture()
             showBar(true)
         }),
         kit.iconButton(R.drawable.ic_aspect_ratio, Texts.TOUCH_SHAPE) {
             screenPanel?.nextFit()?.let { said(Texts.screenFitSaid(it)) }
         },
-        kit.iconButton(R.drawable.ic_layers, Texts.SCREEN_MODES) { ScreenPanel.explainModes(host) },
+        *if (!direct) emptyArray() else arrayOf<View>(kit.iconButton(R.drawable.ic_layers, Texts.SCREEN_MODES) { ScreenPanel.explainModes(host) }),
     )
 
     /** On and off while connected. A computer that was not asked beforehand can't be asked now. */
     private fun turnTouch() {
         val panel = screenPanel ?: return
-        if (Engine.screen?.touch == null) return ScreenPanel.explainTouch(host)
+        if (!panel.canTouch) return if (direct) ScreenPanel.explainTouch(host) else host.message(Texts.SCREEN_TOUCH_NONE, Texts.DISPLAY_NO_TOUCH)
         panel.release()
         host.store.screenTouch = !host.store.screenTouch
         newBar()
         said(if (host.store.screenTouch) Texts.SCREEN_TOUCH_ON else Texts.SCREEN_TOUCH_OFF)
     }
 
-    private val screenPanel get() = panels[active] as? ScreenPanel
+    private val screenPanel get() = panels[active] as? PicturePanel
 
     /** Takes the place of the state for as long as the bar is there. */
     private fun said(words: String) {
@@ -206,7 +211,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
             else -> if (Engine.lowEnergy) Texts.LOW_WAITING else Texts.BT_WAITING
         }
         else -> when (Engine.linkState) {
-            LinkState.CONNECTED -> Texts.STATE_READY
+            LinkState.CONNECTED -> if (stage) news.ifEmpty { Texts.SCREEN_SHOWING } else Texts.STATE_READY
             LinkState.SLEEPING -> Texts.STATE_SUSPENDED
             LinkState.UNKNOWN -> Texts.STATE_UNKNOWN
             LinkState.WAITING -> Texts.STATE_WAITING
@@ -252,7 +257,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     override fun refresh() {
         // Again after coming back, because leaving clears it.
         host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (wireless && alone != (hosts != null) || stage != (direct && Engine.linkState == LinkState.CONNECTED)) {
+        if (wireless && alone != (hosts != null) || stage != (screenPanel?.showing == true)) {
             panels[active]?.release()
             open(active)
         }
@@ -272,7 +277,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     override fun onResize() {
         for (p in panels.values) p.onResize()
         // The picture stays in its place: taken out and put back, it would stay black until the computer sends a whole one.
-        if (stage && direct && Engine.linkState == LinkState.CONNECTED) {
+        if (stage && screenPanel?.showing == true) {
             newBar()
             return refresh()
         }

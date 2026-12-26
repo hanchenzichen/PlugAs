@@ -39,6 +39,7 @@ import app.plugas.core.CheckResult
 import app.plugas.core.CheckStep
 import app.plugas.core.Compatibility
 import app.plugas.core.DeviceKind
+import app.plugas.core.screen.ScreenSize
 import app.plugas.core.DiskImage
 import app.plugas.core.Layouts
 import app.plugas.core.PlugError
@@ -648,9 +649,14 @@ class MainActivity : Activity() {
     private fun reallyPlug(request: PlugRequest) {
         askNotify()
         // Pulling a drive while the computer writes to it would do harm, so that one gets no trial.
+        val sides = if (Build.VERSION.SDK_INT >= 30) wholeScreen() else resources.displayMetrics.let { ScreenSize(it.widthPixels, it.heightPixels, 60) }
+        val held = if (DeviceKind.DISPLAY !in request.kinds) null else if (sides.upright == store.screenUpright) sides else ScreenSize(sides.height, sides.width, 60)
         val trial = request.image?.writable != true && request.kinds.any { !store.tried(it) }
-        Engine.plug(if (trial) request.copy(trialSeconds = TRIAL_SECONDS) else request)
+        Engine.plug(request.copy(trialSeconds = if (trial) TRIAL_SECONDS else request.trialSeconds, panel = held))
     }
+
+    @SinceApi(30)
+    private fun wholeScreen() = windowManager.maximumWindowMetrics.bounds.let { ScreenSize(it.width(), it.height(), 60) }
 
     private fun askFeedback(kinds: Set<DeviceKind>) {
         val why = if (Engine.trialOver) Texts.TRIAL_OVER + "\n\n" else ""

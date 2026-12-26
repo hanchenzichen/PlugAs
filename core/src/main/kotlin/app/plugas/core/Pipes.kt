@@ -2,6 +2,8 @@
 package app.plugas.core
 
 import app.plugas.core.nfc.CardReader
+import app.plugas.core.screen.Gud
+import app.plugas.core.screen.ScreenSize
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -18,6 +20,11 @@ class PipeDevice(
     val interfaces: List<Interface>,
     /** One long stream each way, where it doesn't matter how it is cut into transfers. */
     val stream: Boolean,
+    /**
+     * For a device that gets orders on the control pipe: how many bytes will now come through the first
+     * pipe, or -1 if the order makes no sense. Orders that do go to the app, in line with the bytes.
+     */
+    val following: ((Int, ByteArray) -> Int)? = null,
     /** What to say on the control pipe; null refuses. It also gets the newest report of each kind. */
     val answer: (Setup, Map<Int, ByteArray>) -> ByteArray?,
 ) {
@@ -87,12 +94,19 @@ class PipeDevice(
 
         private fun le(value: Int, bytes: Int) = ByteArray(bytes) { (value ushr (8 * it)).toByte() }
 
-        fun of(kind: DeviceKind): PipeDevice? = when (kind) {
+        fun of(kind: DeviceKind, panel: ScreenSize? = null): PipeDevice? = when (kind) {
             DeviceKind.PRINTER -> PRINTER
             DeviceKind.SMART_CARD -> CARD_READER
             DeviceKind.SENSORS -> SENSORS
+            DeviceKind.DISPLAY -> display(panel ?: ScreenSize(1920, 1080, 60))
             else -> null
         }
+
+        /** Where a message to the app usually has the number of a pipe: this one is about the device as a whole. */
+        const val ORDER: Byte = 0x7F
+
+        /** Among the newest reports: whether the last order made no sense. */
+        const val REFUSED = 0x100
 
         private const val GET_ID = 0
         private const val GET_STATUS = 1
@@ -128,6 +142,17 @@ class PipeDevice(
             listOf(Interface(3, 0, 0, "PlugAs Sensors", listOf(Endpoint(toComputer = true, interrupt = true)), extra = Senses.DESCRIPTOR)),
             stream = false,
         ) { ask, last -> Senses.answer(ask, last) }
+
+        /** A screen, for a phone that is held like [panel]. */
+        private fun display(panel: ScreenSize): PipeDevice {
+            val sizes = Gud.sizes(maxOf(panel.width, panel.height), minOf(panel.width, panel.height), panel.upright)
+            return PipeDevice(
+                listOf(Interface(0xFF, 0, 0, "PlugAs Screen", listOf(Endpoint(toComputer = false)))),
+                stream = false,
+                answer = { ask, last -> Gud.answer(ask, sizes, last[REFUSED]?.get(0)?.toInt() == 1) },
+                following = Gud::following,
+            )
+        }
 
         const val PRINTER_ID = "MFG:PlugAs;MDL:PDF Printer;CMD:PDF,PWGRaster,URF,JPEG;CLS:PRINTER;DES:PlugAs PDF Printer;"
     }

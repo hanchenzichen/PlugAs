@@ -27,7 +27,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **Counting stock, noting parcels:** scan a code and it is typed into the table on the computer.
 - **The remote is gone:** over Bluetooth the phone is a keyboard and a touchpad for TVs, tablets and computers, without root.
 - **One gamepad short:** the phone is the second one.
-- **One screen short:** press Win + K on the computer and the phone is a wireless second screen, without a cable and without sharing a Wi-Fi network.
+- **One screen short:** press Win + K on a Windows computer and the phone is a wireless second screen, without a cable and without sharing a Wi-Fi network. A Linux computer only needs the cable.
 - **Broken webcam:** the phone is the camera for your meeting, front or back, over the USB cable.
 - **No loudspeaker or microphone:** the phone plays the computer's sound, and its microphone records for the computer, over the USB cable.
 - **A second step for signing in:** the phone is a security key. Read the address on the phone, give your fingerprint, and you are in, on websites or over SSH. By cable this takes root; where the other end has NFC, a touch does it without.
@@ -86,6 +86,7 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | Serial port | Text both ways | No | Passed | Untested |
 | GPS receiver | Place, speed, course and height once a second (height needs Android 14) | No | Passed, read with an existing program; real satellites and map software not tried | Untested |
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
+| Linux screen | Plug in, and a Linux computer has one more screen in its display settings, with nothing to install. Up to 1920 dots a side, without sound; a tap on the phone is a tap on the computer (off at first). The computer needs Linux 5.13 or newer | No | Passed: a test picture has the right colours in the right places, and whole pictures arrive to the dot. How smooth it is over a real cable is not measured | Untested |
 | Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; a tap on the phone is a tap on the computer (off at first, not tried with Windows yet), and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card | The phone plays the computer's sound, and its microphone records for the computer; each can be turned off | No | Sound passed both ways; the phone's own loudspeaker and microphone not tried | Untested |

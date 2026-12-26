@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.core
 
+import app.plugas.core.screen.Gud
 import app.plugas.core.key.KeyHid
 import java.io.File
 import java.io.IOException
@@ -297,8 +298,8 @@ class GadgetController(
         val kinds = request.kinds
         if (!ours.exists()) GadgetFs.mkdir(ours)
         // The Linux Foundation's numbers for a gadget made of several functions.
-        GadgetFs.write(File(ours, "idVendor"), "0x1d6b")
-        GadgetFs.write(File(ours, "idProduct"), "0x0104")
+        GadgetFs.write(File(ours, "idVendor"), if (DeviceKind.DISPLAY in kinds) "0x%04x".format(Gud.VENDOR) else "0x1d6b")
+        GadgetFs.write(File(ours, "idProduct"), if (DeviceKind.DISPLAY in kinds) "0x%04x".format(Gud.PRODUCT) else "0x0104")
         // Windows remembers a device by its numbers, so every combination gets a serial number of its own, and
         // a revision as far as the four digits go.
         GadgetFs.write(File(ours, "bcdDevice"), "0x%04x".format(revision(kinds)))
@@ -332,7 +333,7 @@ class GadgetController(
             GadgetFs.mkdir(function)
             configure(kind, function, request, image)
             // The kernel wants to know what the device looks like before it is connected.
-            PipeDevice.of(kind)?.let { pipes[kind] = PipeFiles.mount(paths, kind, it, function.name.substringAfter('.'), exec) }
+            PipeDevice.of(kind, request.panel)?.let { pipes[kind] = PipeFiles.mount(paths, kind, it, function.name.substringAfter('.'), exec) }
             GadgetFs.link(File(config, function.name), function)
         }
     }
@@ -406,7 +407,7 @@ class GadgetController(
                 DeviceKind.SERIAL, DeviceKind.GPS -> File(paths.dev, "ttyGS" + number("port_num"))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
                 DeviceKind.WEBCAM -> File(paths.dev, videoNode())
-                DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS -> pipes.getValue(kind).dir
+                DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS, DeviceKind.DISPLAY -> pipes.getValue(kind).dir
                 DeviceKind.SOUND_CARD -> File(paths.dev, "snd/pcmC${soundCard()}D0c")
                 else -> null
             } ?: continue
@@ -517,6 +518,7 @@ class GadgetController(
             DeviceKind.PRINTER -> "ffs.plugas-printer"
             DeviceKind.SMART_CARD -> "ffs.plugas-card"
             DeviceKind.SENSORS -> "ffs.plugas-sensors"
+            DeviceKind.DISPLAY -> "ffs.plugas-display"
             else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
         }
 
@@ -540,6 +542,7 @@ class GadgetController(
             DeviceKind.PRINTER -> "Printer"
             DeviceKind.SMART_CARD -> "Card"
             DeviceKind.SENSORS -> "Sensors"
+            DeviceKind.DISPLAY -> "Screen"
             else -> kind.name
         }
 

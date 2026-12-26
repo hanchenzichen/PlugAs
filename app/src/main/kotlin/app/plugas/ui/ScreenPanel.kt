@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.LinkState
 import app.plugas.R
+import app.plugas.Way
 import app.plugas.core.HidDescriptors
 import app.plugas.core.screen.TouchBack
 import kotlin.math.roundToInt
@@ -24,18 +25,72 @@ import kotlin.math.roundToInt
 /** What to do where the computer's picture has another shape than the phone. */
 enum class ScreenFit { WHOLE, STRETCH, CROP }
 
-/** The computer's second screen: how to connect, the question whether to let a computer in, then its picture. */
-class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
+/** Shows what a computer sends as its second screen, whatever the way, and how it fills the phone's. */
+abstract class PicturePanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     override val view = FrameLayout(host)
-    private var shown: Any? = null
 
     /** Width and height of the computer's picture. */
-    private var size = 16 to 9
-    private var picture: SurfaceView? = null
+    protected var size = 16 to 9
+    protected var picture: SurfaceView? = null
 
     init {
         view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) view.post { fit() } }
     }
+
+    /** Whether there is a picture, which then has the whole screen. */
+    abstract val showing: Boolean
+
+    /** Whether fingers go to the computer now. */
+    abstract val touching: Boolean
+
+    /** Whether the computer has agreed to take fingers. */
+    abstract val canTouch: Boolean
+
+    /** Holds the phone the other way, and the picture with it. */
+    abstract fun stand(tall: Boolean)
+
+    /** Whether a picture can lie on its side, so that turning it helps. */
+    open val turns get() = false
+
+    /** For a picture that stands on its head, or lies on its side. */
+    open fun turnPicture() = Unit
+
+    protected fun newSize(w: Int, h: Int) {
+        size = w to h
+        fit()
+    }
+
+    /** The next of the three ways to fill the screen. */
+    fun nextFit(): ScreenFit {
+        val all = ScreenFit.values()
+        return all[(host.store.screenFit.ordinal + 1) % all.size].also {
+            host.store.screenFit = it
+            fit()
+        }
+    }
+
+    protected fun fit() {
+        val surface = picture ?: return
+        val (w, h) = size
+        if (view.width == 0 || view.height == 0) return
+        val how = host.store.screenFit
+        // Whole: as large as it can be without cutting anything off. Cropped: just large enough to leave nothing black.
+        val byWidth = (view.width.toLong() * h <= view.height.toLong() * w) == (how == ScreenFit.WHOLE)
+        val wide = if (byWidth) view.width else (view.height.toLong() * w / h).toInt()
+        val high = if (byWidth) (view.width.toLong() * h / w).toInt() else view.height
+        if (how == ScreenFit.STRETCH) return resize(surface, view.width, view.height)
+        resize(surface, wide, high)
+    }
+
+    private fun resize(surface: SurfaceView, wide: Int, high: Int) {
+        if (surface.layoutParams.width == wide && surface.layoutParams.height == high) return
+        surface.layoutParams = FrameLayout.LayoutParams(wide, high, Gravity.CENTER)
+    }
+}
+
+/** The computer's second screen: how to connect, the question whether to let a computer in, then its picture. */
+class ScreenPanel(host: MainActivity, kit: Kit) : PicturePanel(host, kit) {
+    private var shown: Any? = null
 
     override fun refresh() {
         val playing = Engine.linkState == LinkState.CONNECTED
@@ -145,10 +200,7 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 player.onSize = { w, h ->
                     // Always in a row, so that the newest size is also the last one.
-                    view.post {
-                        size = w to h
-                        fit()
-                    }
+                    view.post { newSize(w, h) }
                 }
                 player.show(holder.surface)
             }
@@ -165,8 +217,9 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         view.post { fit() }
     }
 
-    /** Whether fingers go to the computer now. */
-    val touching get() = host.store.screenTouch && Engine.screen?.touch != null
+    override val showing get() = Engine.way == Way.DIRECT && Engine.linkState == LinkState.CONNECTED
+    override val canTouch get() = Engine.screen?.touch != null
+    override val touching get() = host.store.screenTouch && Engine.screen?.touch != null
 
     /** Those that began on the picture. The others are for the buttons. */
     private var held = false
@@ -211,8 +264,7 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
 
     private val pictureTurn get() = if (host.store.screenUpright) host.store.screenTurn else 0
 
-    /** Holds the phone the other way, and the picture with it. */
-    fun stand(tall: Boolean) {
+    override fun stand(tall: Boolean) {
         host.store.screenUpright = tall
         Engine.screen?.player?.turn = pictureTurn
         host.turn(!tall)
@@ -222,41 +274,15 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         }
     }
 
-    /** For a picture that stands on its head, or lies on its side. */
-    fun turnPicture() {
+    override val turns get() = host.store.screenUpright
+
+    override fun turnPicture() {
         host.store.screenTurn = when (host.store.screenTurn) {
             90 -> 270
             270 -> 0
             else -> 90
         }
         Engine.screen?.player?.turn = pictureTurn
-    }
-
-    /** The next of the three ways to fill the screen. */
-    fun nextFit(): ScreenFit {
-        val all = ScreenFit.values()
-        return all[(host.store.screenFit.ordinal + 1) % all.size].also {
-            host.store.screenFit = it
-            fit()
-        }
-    }
-
-    private fun fit() {
-        val surface = picture ?: return
-        val (w, h) = size
-        if (view.width == 0 || view.height == 0) return
-        val how = host.store.screenFit
-        // Whole: as large as it can be without cutting anything off. Cropped: just large enough to leave nothing black.
-        val byWidth = (view.width.toLong() * h <= view.height.toLong() * w) == (how == ScreenFit.WHOLE)
-        val wide = if (byWidth) view.width else (view.height.toLong() * w / h).toInt()
-        val high = if (byWidth) (view.width.toLong() * h / w).toInt() else view.height
-        if (how == ScreenFit.STRETCH) return resize(surface, view.width, view.height)
-        resize(surface, wide, high)
-    }
-
-    private fun resize(surface: SurfaceView, wide: Int, high: Int) {
-        if (surface.layoutParams.width == wide && surface.layoutParams.height == high) return
-        surface.layoutParams = FrameLayout.LayoutParams(wide, high, Gravity.CENTER)
     }
 
     companion object {

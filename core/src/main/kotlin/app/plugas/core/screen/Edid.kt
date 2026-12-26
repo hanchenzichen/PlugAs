@@ -22,7 +22,7 @@ object Edid {
     }
 
     /** The first of [sizes] is the one that the screen likes best. */
-    fun of(name: String, sizes: List<ScreenSize>): ByteArray {
+    fun of(name: String, sizes: List<ScreenSize>, across: Int = 10, down: Int = 22): ByteArray {
         val e = ByteArray(256)
         for (i in 1..6) e[i] = 0xFF.toByte()
         // "PLA", which nobody has registered, then the product and no serial number.
@@ -37,9 +37,9 @@ object Edid {
         e[19] = 4
         // Digital, 8 bits a colour, kind of plug not said.
         e[20] = 0xA0.toByte()
-        // 10 by 22 centimetres: no monitor is as small as a phone, and some computers doubt one that says so.
-        e[21] = 10
-        e[22] = 22
+        // In centimetres. Over Wi-Fi 10 by 22: no monitor is as small as a phone, and some computers doubt one that says so.
+        e[21] = across.toByte()
+        e[22] = down.toByte()
         e[23] = 120
         // Ordinary colours, and the first timing is the one it likes.
         e[24] = 0x06

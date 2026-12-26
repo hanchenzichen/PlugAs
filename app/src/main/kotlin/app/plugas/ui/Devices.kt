@@ -209,6 +209,7 @@ class Devices(private val host: MainActivity) {
 
     private fun plug(kind: DeviceKind, report: ScanReport) {
         host.prefer = kind
+        if (kind == DeviceKind.DISPLAY) return host.plug(PlugRequest(setOf(kind, DeviceKind.TOUCHSCREEN).takeIf { !Compatibility.check(it, report).blocked } ?: setOf(kind)))
         host.plug(PlugRequest(if (kind in PAIR && !Compatibility.check(PAIR, report).blocked) PAIR else setOf(kind)))
     }
 

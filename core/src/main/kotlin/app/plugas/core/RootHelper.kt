@@ -192,8 +192,7 @@ class RootHelper(
                 channels[kind] = when (kind) {
                     DeviceKind.WEBCAM -> Camera(node, controller.streamingInterface()).start()
                     DeviceKind.SOUND_CARD -> Sound(node).start()
-                    DeviceKind.PRINTER, DeviceKind.SMART_CARD, DeviceKind.SENSORS -> Pipes(kind, controller.pipes.getValue(kind))
-                    else -> Channel(kind, node)
+                    else -> controller.pipes[kind]?.let { Pipes(kind, it) } ?: Channel(kind, node)
                 }
             }
         }
@@ -673,6 +672,12 @@ class RootHelper(
         /** The newest report of each kind, for a computer that asks instead of waiting. */
         private val last = ConcurrentHashMap<Int, ByteArray>()
 
+        /** How much is about to come through the first pipe, as far as the computer has said so. */
+        private var coming = 0
+
+        /** The rest of what was coming will never come. */
+        private var given = false
+
         /** Tells when there is something to read on the control file. */
         @Volatile private var watcher: Process? = null
 
@@ -704,6 +709,8 @@ class RootHelper(
                 for (queue in toComputer) queue.clear()
                 packet = size
                 turns++
+                coming = 0
+                given = false
                 turning.notifyAll()
                 reading.filterIndexed { n, _ -> !isFresh[n] }
             }
@@ -714,6 +721,29 @@ class RootHelper(
                 } catch (_: IOException) {
                 }
             }
+            if (files.device.following != null) order(ByteArray(0))
+        }
+
+        private fun order(data: ByteArray) = event(Wire.EVENT_DATA, Wire.encodeData(kind, byteArrayOf(PipeDevice.ORDER) + data))
+
+        /**
+         * The computer says how much comes next. It may have given up in the middle of what came before,
+         * and a read that still waits for the rest of that would swallow the beginning of this.
+         */
+        private fun expect(bytes: Int) {
+            val stale = synchronized(turning) {
+                val until = System.nanoTime() + 200_000_000
+                while (coming > 0) {
+                    val left = (until - System.nanoTime()) / 1_000_000
+                    if (left <= 0) break
+                    turning.wait(left)
+                }
+                val late = coming > 0
+                coming = bytes
+                given = late
+                if (late) reading[0] else null
+            }
+            runCatching { stale?.close() }
         }
 
         /**
@@ -808,26 +838,40 @@ class RootHelper(
             val data = files.device.answer(ask, last)
             // Going the wrong way is how FunctionFS says no.
             val answering = ask.toComputer == (data != null)
+            val following = files.device.following
             try {
-                if (answering) files.control.write(ByteBuffer.wrap(data?.copyOf(minOf(data.size, ask.length)) ?: ByteArray(1)))
+                if (!ask.toComputer && data != null && following != null) {
+                    val body = ByteBuffer.allocate(maxOf(1, ask.length))
+                    val got = files.control.read(body)
+                    val order = body.array().copyOf(minOf(ask.length, maxOf(0, got)))
+                    val bytes = following(ask.request, order)
+                    last[PipeDevice.REFUSED] = byteArrayOf(if (bytes < 0) 1 else 0)
+                    if (bytes > 0) expect(bytes)
+                    if (bytes >= 0) order(byteArrayOf(ask.request.toByte()) + order)
+                } else if (answering) files.control.write(ByteBuffer.wrap(data?.copyOf(minOf(data.size, ask.length)) ?: ByteArray(1)))
                 else files.control.read(ByteBuffer.allocate(maxOf(1, ask.length)))
             } catch (e: IOException) {
                 if (data != null && open) log("$kind answer: $e")
             }
         }
 
+        /** One packet, or as much as the computer has promised: that is many times faster. */
+        private fun wanted(n: Int, packet: Int): Int = synchronized(turning) {
+            if (n != 0 || packet == 0 || coming <= packet) packet else minOf(PIECE, (coming + packet - 1) / packet * packet)
+        }
+
         private fun read(n: Int) = pipe(n) { channel ->
-            val buffer = ByteBuffer.allocateDirect(PipeDevice.LARGEST_PACKET)
+            val buffer = ByteBuffer.allocateDirect(maxOf(PipeDevice.LARGEST_PACKET, if (files.device.following != null) PIECE else 0))
             while (open) {
                 room[n].acquire()
                 var got = 0
                 try {
                     (buffer as Buffer).clear()
-                    (buffer as Buffer).limit(ready(n, channel))
+                    (buffer as Buffer).limit(wanted(n, ready(n, channel)))
                     if (!open) return@pipe
                     got = channel.read(buffer)
                 } catch (e: IOException) {
-                    broken(n)
+                    if (!synchronized(turning) { given.also { given = false } }) broken(n)
                     throw e
                 } finally {
                     synchronized(turning) { reading[n] = null }
@@ -840,6 +884,11 @@ class RootHelper(
                 (buffer as Buffer).flip()
                 buffer.get(data, 1, got)
                 event(Wire.EVENT_DATA, Wire.encodeData(kind, data))
+                // Only now, or the next order could overtake these.
+                if (n == 0 && files.device.following != null) synchronized(turning) {
+                    coming = maxOf(0, coming - got)
+                    turning.notifyAll()
+                }
             }
         }
 
@@ -1089,6 +1138,9 @@ class RootHelper(
 
         /** Messages that the app may still be busy with before the computer has to wait. */
         private const val PIPE_AHEAD = 256
+
+        /** The kernel wants the memory for one read in one block, so not too much at once. */
+        private const val PIECE = 16384
         private const val SETTLE_MS = 100L
 
         /** A third of a second in blocks of ten milliseconds. */

@@ -55,6 +55,9 @@ enum class DeviceKind(
 
     /** Not over USB: the computer reaches it by Wi-Fi Direct. */
     SCREEN(Category.MEDIA, Stage.BUILT_IN, emptyList(), 0, 0, 0),
+
+    /** A second screen as well, on the cable. Only Linux knows this kind without anything installed. */
+    DISPLAY(Category.MEDIA, Stage.BUILT_IN, listOf("ffs"), 0, 1, 1),
     SOUND_CARD(Category.MEDIA, Stage.BUILT_IN, listOf("uac2", "uac1"), 2, 1, 3),
 
     MIDI(Category.MUSIC, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
@@ -84,7 +87,7 @@ enum class DeviceKind(
          * in this list is part of the number by which Windows remembers a combination.
          */
         val pluggable: List<DeviceKind> =
-            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY, PEN, WHEEL, DIAL, GPS, PRINTER, SMART_CARD, SENSORS)
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY, PEN, WHEEL, DIAL, GPS, PRINTER, SMART_CARD, SENSORS, DISPLAY)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"

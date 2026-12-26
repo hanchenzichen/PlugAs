@@ -204,6 +204,7 @@ bulk(out, b'GET / HTTP/1.1\r\nHost: x\r\n\r\n'); print(bulk(back, b'', 16384))
                 expect(next() == "printing") { "not begun" }; c.unplug(); printer?.close()
                 expect(until("back to the phone's own") { udc("g1").takeIf { it.isNotEmpty() } } == "dummy_udc.0") { udc("g1") }
                 expect("functionfs" !in rd("/proc/mounts") && File("/dev").listFiles()!!.none { it.name.startsWith("plugas") }) { "left behind" }
+                expect(next().startsWith("failed")) { "half a page counts as printed" }
                 until("gone") { folder.listFiles()!!.filter { it.length() > 5 shl 20 && it.length() < 24 shl 20 }.takeIf { it.isEmpty() } }
                 told.clear(); plug(); at = connect(); good("ipptool", "-t", "-f", "/tmp/test.pdf", "ipp://$at/ipp/print", "print-job.test"); printed()
         } }

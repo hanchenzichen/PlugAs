@@ -264,6 +264,7 @@ private val icons = mapOf(
     DeviceKind.NETWORK to R.drawable.ic_lan,
     DeviceKind.MIDI to R.drawable.ic_piano,
     DeviceKind.SCREEN to R.drawable.ic_tv,
+    DeviceKind.DISPLAY to R.drawable.ic_display,
     DeviceKind.SOUND_CARD to R.drawable.ic_graphic_eq,
     DeviceKind.WEBCAM to R.drawable.ic_videocam,
     DeviceKind.SECURITY_KEY to R.drawable.ic_key,

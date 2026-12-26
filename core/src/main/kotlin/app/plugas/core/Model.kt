@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.core
 
+import app.plugas.core.screen.ScreenSize
 import java.io.DataInputStream
 import java.io.DataOutputStream
 
@@ -51,10 +52,11 @@ data class ScanReport(
 )
 
 /**
- * What to plug in. [image] is used by DISK and CDROM only. With [trialSeconds], the helper goes back
+ * What to plug in. [image] is used by DISK and CDROM only, and [panel], the phone's own screen as it
+ * is held, by DISPLAY. With [trialSeconds], the helper goes back
  * by itself after that time unless it is told to keep the device, whatever happens to the app.
  */
-data class PlugRequest(val kinds: Set<DeviceKind>, val image: DiskImage? = null, val trialSeconds: Int = 0)
+data class PlugRequest(val kinds: Set<DeviceKind>, val image: DiskImage? = null, val trialSeconds: Int = 0, val panel: ScreenSize? = null)
 
 data class DiskImage(val path: String, val writable: Boolean)
 
@@ -276,11 +278,13 @@ object Wire {
             writeBoolean(r.image.writable)
         }
         writeInt(r.trialSeconds)
+        writeInt(r.panel?.width ?: 0)
+        writeInt(r.panel?.height ?: 0)
     }
 
     fun decodePlug(body: ByteArray): PlugRequest = reader(body).run {
         val kinds = list { DeviceKind.valueOf(readUTF()) }.toSet()
-        PlugRequest(kinds, if (readBoolean()) DiskImage(readUTF(), readBoolean()) else null, readInt())
+        PlugRequest(kinds, if (readBoolean()) DiskImage(readUTF(), readBoolean()) else null, readInt(), ScreenSize(readInt(), readInt(), 60).takeIf { it.width > 0 && it.height > 0 })
     }
 
     fun encode(r: CheckReport): ByteArray = body {

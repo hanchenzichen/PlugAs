@@ -64,6 +64,7 @@ abstract class Panel(val host: MainActivity, val kit: Kit) {
             DeviceKind.NFC_TAG -> TagPanel(host, kit)
             DeviceKind.SECURITY_KEY -> KeyPanel(host, kit)
             DeviceKind.SCREEN -> ScreenPanel(host, kit)
+            DeviceKind.DISPLAY -> DisplayPanel(host, kit)
             else -> throw IllegalArgumentException(kind.name)
         }
     }
