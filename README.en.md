@@ -65,7 +65,7 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
-| Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; no touch from the phone yet, and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
+| Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; a tap on the phone is a tap on the computer (off at first, not tried with Windows yet), and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
 | Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 

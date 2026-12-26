@@ -47,12 +47,17 @@ class WfdSink(
     private val port: Int,
     /** Upright sizes that the phone would like, best first. Nothing is said about them if there are none. */
     private val upright: List<ScreenSize>,
+    /** The user wants to touch the computer's picture. Otherwise nothing is said about it. */
+    private val touch: Boolean,
     private val events: Events,
 ) {
     interface Events {
         /** Null for a choice that was not on offer. */
         fun onMode(size: ScreenSize?)
         fun onPlaying()
+
+        /** The computer takes fingers, or null: no more. Never called unless they were offered. */
+        fun onTouch(way: TouchWay?)
     }
 
     private var counter = 0
@@ -87,6 +92,8 @@ class WfdSink(
                 val liked = lines["wfd_preferred_display_mode"]?.let { ScreenMode.preferred(it, upright) }
                 if (liked != null) events.onMode(liked)
                 else lines["wfd_video_formats"]?.let { events.onMode(ScreenMode.chosen(it)?.size) }
+                if (touch) lines["wfd_uibc_capability"]?.let { events.onTouch(TouchWay.of(it)) }
+                if (touch && lines["wfd_uibc_setting"] == "disable") events.onTouch(null)
                 lines["wfd_presentation_URL"]?.let { url = it.substringBefore(' ') }
                 reply(number)
                 when (lines["wfd_trigger_method"]) {
@@ -138,6 +145,7 @@ class WfdSink(
             "%02X %02X 01 10 %s, 02 10 %s".format(best.bit shl 3, if (upright.isEmpty()) 0 else 1, rest, rest)
         }
         "wfd_display_edid" -> if (upright.isEmpty()) "none" else Edid.said(Edid.of("PlugAs", upright))
+        "wfd_uibc_capability" -> if (touch) TouchWay.OFFER else "none"
         // 48000 numbers a second for two ears, not packed.
         "wfd_audio_codecs" -> "LPCM 00000002 00"
         "wfd_client_rtp_ports" -> "RTP/AVP/UDP;unicast $port 0 mode=play"

@@ -104,6 +104,7 @@ class RootHelper(
         if (frame.type == Wire.SEND) {
             val (kind, data) = Wire.decodeData(frame.body)
             if (kind == DeviceKind.SCREEN) return screen.send(data)
+            if (kind == DeviceKind.TOUCHSCREEN && screen.point(data)) return
             synchronized(channels) { channels[kind] }?.send(data)
             return
         }
@@ -154,6 +155,10 @@ class RootHelper(
         }
         Wire.SCREEN_JOIN -> {
             Wire.reader(frame.body).run { screen.join(readUTF(), readUTF(), readInt()) }
+            ByteArray(0)
+        }
+        Wire.SCREEN_TOUCH -> {
+            Wire.reader(frame.body).run { screen.touch(readInt(), ByteArray(readUnsignedShort()).also { readFully(it) }) }
             ByteArray(0)
         }
         Wire.SCREEN_LEAVE -> {

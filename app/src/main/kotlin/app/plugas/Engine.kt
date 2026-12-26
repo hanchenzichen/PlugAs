@@ -418,6 +418,10 @@ object Engine : ScreenLink.Events {
         }
     }
 
+    override fun onTouch() {
+        main.post { changed() }
+    }
+
     override fun onStalled() {
         main.post {
             stalled = true

@@ -421,6 +421,15 @@ object Texts {
         say("仅第二屏幕", "Second screen only") to say("只有手机亮，电脑屏幕关掉", "Only the phone, the computer's own screen is off"),
         say("仅电脑屏幕", "PC screen only") to say("手机上先不显示", "Nothing on the phone for now"),
     )
+    fun screenTouch(on: Boolean) = if (on) say("触屏操作电脑：开", "Touch the computer: on") else say("触屏操作电脑：关", "Touch the computer: off")
+    val SCREEN_TOUCH_ON get() = say("触屏开了，点边上的小条出按钮", "Touch is on. Tap the small bar at the edge for the buttons")
+    val SCREEN_TOUCH_OFF get() = say("触屏关了，点画面出按钮", "Touch is off. Tap the picture for the buttons")
+    val SCREEN_TOUCH_NONE get() = say("电脑没接受触屏", "The computer takes no touch")
+    val SCREEN_TOUCH_BODY get() = say(
+        "连接前要先打开“触屏操作电脑”。\n\n电脑上按 Win + K，在这部手机下面勾上“允许输入”的那一项，再连一次。\n\n还没在真机上试过，有的电脑可能不支持。",
+        "Turn on “Touch the computer” before you connect.\n\nOn the computer press Win + K, tick the box under this phone that allows input from this display, then connect again.\n\nNot tried on a real phone yet. Some computers may not support it.",
+    )
+    val SCREEN_HANDLE get() = say("显示按钮", "Show the buttons")
     val SCREEN_WIDE get() = say("横屏", "Sideways")
     val SCREEN_TALL get() = say("竖屏", "Upright")
     val SCREEN_TURN_PICTURE get() = say("转画面", "Turn the picture")

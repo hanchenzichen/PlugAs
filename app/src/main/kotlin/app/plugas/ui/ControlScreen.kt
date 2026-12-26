@@ -3,6 +3,7 @@ package app.plugas.ui
 
 import android.os.SystemClock
 import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -93,14 +94,29 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         })
     }
 
+    /** Stands in for a tap on the picture where that goes to the computer. */
+    private var handle: View? = null
+
     private fun openStage(content: View) {
         root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         content.setOnClickListener { showBar(bar?.visibility != View.VISIBLE) }
         newBar()
     }
 
+    /** Whether the bar was made for a picture that takes fingers. */
+    private var barTouch = false
+
     private fun newBar() {
+        barTouch = screenPanel?.touching == true
         bar?.let { root.removeView(it) }
+        handle?.let { root.removeView(it) }
+        handle = with(kit) {
+            FrameLayout(host).apply {
+                addView(View(host).apply { background = shape(0x80FFFFFF.toInt(), 3).also { it.setStroke(dp(1), 0x80000000.toInt()) } }, FrameLayout.LayoutParams(dp(6), dp(56), Gravity.CENTER))
+                tappable(Texts.SCREEN_HANDLE) { showBar(true) }
+            }
+        }
+        root.addView(handle, FrameLayout.LayoutParams(kit.dp(28), kit.dp(80), Gravity.END or Gravity.CENTER_VERTICAL))
         val over = with(kit) { column(top(), trial(), stalled()).apply { setBackgroundColor(color.background and 0x00FFFFFF or 0xE6000000.toInt()) } }
         root.addView(over, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bar = over
@@ -111,6 +127,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
     private fun showBar(on: Boolean) {
         root.removeCallbacks(hideBar)
         bar?.visibility = if (on) View.VISIBLE else View.GONE
+        handle?.visibility = if (!on && screenPanel?.touching == true) View.VISIBLE else View.GONE
         if (on) root.postDelayed(hideBar, BAR_MS)
     }
 
@@ -130,13 +147,14 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         }
         val out = button(if (wireless || direct) Texts.DISCONNECT else Texts.UNPLUG, Kit.Look.MAIN) { host.unplug() }
         if (low) row(if (kinds.size > 1 && hosts == null) tabs() else title, state.at(weighted().apply { marginStart = dp(8) }), *fit(), turn, out, gap = 8).pad(Kit.EDGE, 2)
-        else if (stage && host.resources.configuration.screenWidthDp < 380) column(row(title.at(weighted()), out, gap = 4), state, row(android.widget.Space(host).at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
+        else if (stage && host.resources.configuration.screenWidthDp < 440) column(row(title.at(weighted()), out, gap = 4), state, row(android.widget.Space(host).at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
         else if (stage) column(row(title.at(weighted()), out, gap = 4), row(state.at(weighted()), *fit(), turn, gap = 4)).pad(Kit.EDGE, 10)
         else column(row(title.at(weighted()), turn, out, gap = 4), state).pad(Kit.EDGE, 10)
     }
 
     /** Only over the second screen: how the picture fills this one, and what the computer shows on it. */
     private fun fit(): Array<View> = if (!stage) emptyArray() else arrayOf(
+        kit.iconButton(R.drawable.ic_touch_app, Texts.screenTouch(screenPanel?.touching == true), if (screenPanel?.touching == true) kit.color.text else kit.color.faint) { turnTouch() },
         *if (!host.store.screenUpright) emptyArray() else arrayOf<View>(kit.iconButton(R.drawable.ic_rotate_right, Texts.SCREEN_TURN_PICTURE) {
             screenPanel?.turnPicture()
             showBar(true)
@@ -146,6 +164,16 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         },
         kit.iconButton(R.drawable.ic_layers, Texts.SCREEN_MODES) { ScreenPanel.explainModes(host) },
     )
+
+    /** On and off while connected. A computer that was not asked beforehand can't be asked now. */
+    private fun turnTouch() {
+        val panel = screenPanel ?: return
+        if (Engine.screen?.touch == null) return ScreenPanel.explainTouch(host)
+        panel.release()
+        host.store.screenTouch = !host.store.screenTouch
+        newBar()
+        said(if (host.store.screenTouch) Texts.SCREEN_TOUCH_ON else Texts.SCREEN_TOUCH_OFF)
+    }
 
     private val screenPanel get() = panels[active] as? ScreenPanel
 
@@ -220,6 +248,11 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         }
         cable.lit = Engine.linkState == LinkState.CONNECTED
         warning.visibility = if (Engine.stalled) View.VISIBLE else View.GONE
+        // The computer opens the way for fingers a moment after its picture.
+        if (stage && (screenPanel?.touching == true) != barTouch) {
+            newBar()
+            if (barTouch) said(Texts.SCREEN_TOUCH_ON)
+        }
         showTrial()
         hosts?.refresh() ?: panels[active]?.refresh()
     }
@@ -261,7 +294,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private companion object {
         /** Nothing is held down in these, and they go on while a question is open. */
-        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SCREEN)
+        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM)
         const val BAR_MS = 4000L
     }
 }

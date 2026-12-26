@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Plays the computer's part of a wireless screen the way Windows does it: the same questions in the same
 order, then 1080p with 60 pictures a second and sound. Needs GStreamer with its good, bad and ugly plugins.
-Usage: screen-source.py <own address> <port> <seconds> <packets lost of 1000>. Prints what the screen answered wrongly."""
+Usage: screen-source.py <own address> <port> <seconds> <packets lost of 1000> [HID or PLACES: the kind of touch it wants]. Prints what the screen answered wrongly."""
 import random, re, socket, subprocess, sys, threading, time
 
 HOST, port, seconds, loss = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
@@ -62,6 +62,33 @@ check(len(v) == 13 and int(v[4], 16) & 0x100, answers["wfd_video_formats"]); che
 udp = int(re.match(r"RTP/AVP/UDP;unicast (\d+) 0 mode=play", answers["wfd_client_rtp_ports"])[1])
 ask("SET_PARAMETER", "rtsp://localhost/wfd1.0", "wfd_video_formats: 00 00 02 10 00000100 00000000 00000000 00 0000 0000 00 none none\r\nwfd_audio_codecs: LPCM 00000002 00\r\n"
     "wfd_presentation_URL: rtsp://%s/wfd1.0/streamid=0 none\r\nwfd_client_rtp_ports: RTP/AVP/UDP;unicast %d 0 mode=play\r\n" % (HOST, udp))
+def fingers(back):
+    """Says what the screen's fingers do, one line each, and complains about whatever the standard doesn't allow."""
+    t, _ = back.accept(); g = t.makefile("rb"); known = None; held = {}
+    while (head := g.read(4)):
+        check(head[0] == 0 and head[1] == (touch == "HID"), head); n = int.from_bytes(head[2:], "big"); b = g.read(n - 4); check(n % 2 == 0 and len(b) == n - 4, n)
+        if touch == "HID":
+            check(b[:2] == b"\1\3" and b[2] < 2, b[:3]); size = int.from_bytes(b[3:5], "big"); check(size in (n - 9, n - 10), (size, n)); r = b[5:5 + size]
+            if b[2]:
+                check(r[:4] == b"\5\x0d\x09\x04", r[:4]); known = r; continue
+            check(known and r[0] == 1 and len(r) == 34, r)
+            for i in range(r[-1]): held[r[2 + 6 * i]] = r[1 + 6 * i]
+        else:
+            check(int.from_bytes(b[1:3], "big") == 1 + 5 * b[3] and b[0] < 3, b)
+            for i in range(b[3]):
+                held[b[4 + 5 * i]] = b[0] != 1; check(int.from_bytes(b[5 + 5 * i:7 + 5 * i], "big") < 1920 and int.from_bytes(b[7 + 5 * i:9 + 5 * i], "big") < 1080, b)
+        print("touch: " + ("finger" if any(held.values()) else "all up"), flush=True)
+    print("touch: " + ("STUCK" if any(held.values()) else "all up"), flush=True)
+
+
+touch = sys.argv[5] if len(sys.argv) > 5 else ""
+if touch:
+    check("HIDC" in answers["wfd_uibc_capability"] and "port=none" in answers["wfd_uibc_capability"], answers["wfd_uibc_capability"])
+    back = socket.socket(); back.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); back.bind((HOST, 40000)); back.listen(); threading.Thread(target=fingers, args=(back,), daemon=True).start()
+    deaf = socket.socket(); deaf.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); deaf.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096); deaf.bind((HOST, 40001)); deaf.listen()
+    ask("SET_PARAMETER", "rtsp://localhost/wfd1.0", "wfd_uibc_capability: input_category_list=%s;%s;port=40000\r\nwfd_uibc_setting: enable\r\n" % (("HIDC", "generic_cap_list=none;hidc_cap_list=MultiTouch/USB") if touch == "HID" else ("GENERIC", "generic_cap_list=SingleTouch, MultiTouch;hidc_cap_list=none")))
+else:
+    check(answers["wfd_uibc_capability"] == "none", answers["wfd_uibc_capability"])
 ask("SET_PARAMETER", "rtsp://localhost/wfd1.0", "wfd_trigger_method: SETUP\r\n")
 r = read(); check(r[0] == "SETUP rtsp://%s/wfd1.0/streamid=0 RTSP/1.0" % HOST and "client_port=%d" % udp in r[1]["transport"], r)
 say("RTSP/1.0 200 OK", {"CSeq": r[1]["cseq"], "Session": "1023620112;timeout=30", "Transport": "RTP/AVP/UDP;unicast;client_port=%d;server_port=62908" % udp})

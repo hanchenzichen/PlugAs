@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.core.screen
 
+import app.plugas.core.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -105,9 +106,9 @@ class ScreenTest {
         for (round in 0 until 50_000) { val p = ByteArray(random.nextInt(1500)).also { random.nextBytes(it) }; if (p.size > 1) { p[0] = 0x80.toByte(); p[1] = 33 }; r.packet(p, p.size) }
     }
 
-    private fun answers(text: String, best: ScreenMode = ScreenMode.FULL60, upright: List<ScreenSize> = emptyList(), picked: (ScreenSize?) -> Unit = {}): List<Rtsp> {
+    private fun answers(text: String, best: ScreenMode = ScreenMode.FULL60, upright: List<ScreenSize> = emptyList(), picked: (ScreenSize?) -> Unit = {}, touched: ((TouchWay?) -> Unit)? = null): List<Rtsp> {
         val out = ByteArrayOutputStream()
-        WfdSink(ByteArrayInputStream(text.replace("\n", "\r\n").toByteArray()), out, "My phone", best, 19000, upright, object : WfdSink.Events { override fun onMode(size: ScreenSize?) = picked(size); override fun onPlaying() {} }).run()
+        WfdSink(ByteArrayInputStream(text.replace("\n", "\r\n").toByteArray()), out, "My phone", best, 19000, upright, touched != null, object : WfdSink.Events { override fun onTouch(way: TouchWay?) { touched!!(way) }; override fun onMode(size: ScreenSize?) = picked(size); override fun onPlaying() {} }).run()
         val i = ByteArrayInputStream(out.toByteArray()); return generateSequence { Rtsp.read(i) }.toList()
     }
 
@@ -134,10 +135,50 @@ class ScreenTest {
         assertEquals(1, Edid.upright(0, 0).size); assertEquals(1, Edid.upright(1000, 1000).size); assertEquals(1, Edid.upright(1920, 1200).size); assertEquals(1, Edid.upright(9000, 100).size)
         for (s in sizes) assertTrue((s.width + 15) / 16 * ((s.height + 15) / 16) <= 8704)
         // What it picks counts only if it was on offer
-        fun picks(line: String, offer: List<ScreenSize> = sizes): List<ScreenSize?> { val l = ArrayList<ScreenSize?>(); answers("SET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 2\nContent-Length: ${line.length + line.count { it == '\n' }}\n\n$line", upright = offer) { l.add(it) }; return l }
+        fun picks(line: String, offer: List<ScreenSize> = sizes): List<ScreenSize?> { val l = ArrayList<ScreenSize?>(); answers("SET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 2\nContent-Length: ${line.length + line.count { it == '\n' }}\n\n$line", upright = offer, picked = { l.add(it) }); return l }
         val mode = "wfd_preferred_display_mode: 002F4B 0360 00A0 0030 0020 0780 0028 0003 0005 0000 00 08 02 10 00000000 00000000 00000000 00 0000 0000 00 none none\n"
         assertEquals(listOf<ScreenSize?>(sizes[0]), picks(mode)); assertEquals(emptyList<ScreenSize?>(), picks(mode, emptyList())); assertEquals(emptyList<ScreenSize?>(), picks(mode.replace("0360", "4000")))
         assertEquals(listOf<ScreenSize?>(ScreenMode.FULL30.size), picks("wfd_video_formats: 00 00 02 10 00000080 00000000 00000000 00 0000 0000 00 none none\n"))
+    }
+
+    @Test fun touchIsOfferedOnlyIfWanted() {
+        val q = "GET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 5\nContent-Length: 21\n\nwfd_uibc_capability\n"
+        assertEquals("none", answers(q).single().lines["wfd_uibc_capability"]); assertEquals(TouchWay.OFFER, answers(q, touched = {}).single().lines["wfd_uibc_capability"])
+        fun heard(words: String, wanted: Boolean = true): List<TouchWay?> { val l = ArrayList<TouchWay?>(); val b = words.replace("|", "\n") + "\n"; answers("SET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\nCSeq: 2\nContent-Length: ${b.length + b.count { it == '\n' }}\n\n$b", touched = if (wanted) ({ l.add(it) }) else null); return l }
+        val hid = "wfd_uibc_capability: input_category_list=HIDC;hidc_cap_list=MultiTouch/USB;port=51234"
+        assertEquals(listOf<TouchWay?>(TouchWay(TouchWay.Kind.HID, 51234)), heard("$hid|wfd_uibc_setting: enable")); assertEquals(listOf<TouchWay?>(TouchWay(TouchWay.Kind.HID, 51234), null), heard("$hid|wfd_uibc_setting: disable"))
+        assertTrue(heard(hid, wanted = false).isEmpty())
+        assertEquals(TouchWay.Kind.PLACES, TouchWay.of("input_category_list=GENERIC;generic_cap_list=SingleTouch;port=1")!!.kind); assertEquals(TouchWay.Kind.HID, TouchWay.of("input_category_list=GENERIC, HIDC;generic_cap_list=MultiTouch;hidc_cap_list=Keyboard/USB, MultiTouch/USB;port=1")!!.kind)
+        for (bad in listOf("none", "", TouchWay.OFFER, "input_category_list=HIDC;hidc_cap_list=MultiTouch/USB;port=0", "input_category_list=HIDC;hidc_cap_list=MultiTouch/USB;port=70000", "input_category_list=HIDC;hidc_cap_list=Keyboard/USB;port=5", "input_category_list=none;port=5", "port=5", ";;;=;port==5")) assertNull(bad, TouchWay.of(bad))
+    }
+
+    @Test fun fingersAsReports() {
+        val out = ArrayList<ByteArray>(); val t = TouchBack(TouchWay.Kind.HID, ScreenMode.FULL60.size) { out.add(it) }
+        fun check(p: ByteArray, usage: Int): ByteArray { assertEquals(0, p[0].toInt()); assertEquals(1, p[1].toInt()); assertEquals(p.size, (p[2].toInt() and 0xFF shl 8) or (p[3].toInt() and 0xFF)); assertEquals(0, p.size % 2)
+            assertEquals(listOf(1, 3, usage), p.slice(4..6).map { it.toInt() }); val n = (p[7].toInt() and 0xFF shl 8) or (p[8].toInt() and 0xFF); assertTrue(p.size - 9 - n in 0..1); return p.copyOfRange(9, 9 + n) }
+        t.begin(1000); assertArrayEquals(HidDescriptors.TOUCH, check(out[0], 1))
+        t.down(7, 100, 200, 1001); t.move(7, 300, 400); t.moved(1010); t.release(1020); assertEquals(4, out.size)
+        val r = check(out[2], 0); assertEquals(HidDescriptors.TOUCH_REPORT_LENGTH, r.size); assertEquals(1, r[1].toInt()); assertEquals(300, (r[3].toInt() and 0xFF) or (r[4].toInt() shl 8)); assertEquals(0, check(out[3], 0)[1].toInt())
+        t.release(1030); t.up(7, 1030); t.moved(1030); t.move(9, 1, 1); assertEquals(4, out.size)
+        // Introduced again, but never while a finger is down
+        t.down(1, 0, 0, 20_000); assertEquals(6, out.size); check(out[4], 1); t.down(2, 0, 0, 60_000); assertEquals(7, out.size); check(out[6], 0)
+        assertArrayEquals(TouchState.RELEASE, check(TouchBack.farewell(TouchWay.Kind.HID), 0))
+        // The sixth finger is not counted, and lifting it says nothing
+        for (i in 3..5) t.down(i, 0, 0, 60_001); val n = out.size; t.down(6, 0, 0, 60_002); t.up(6, 60_003); assertEquals(n, out.size)
+    }
+
+    @Test fun fingersAsPlaces() {
+        val out = ArrayList<ByteArray>(); val t = TouchBack(TouchWay.Kind.PLACES, ScreenMode.FULL60.size) { out.add(it) }; val most = HidDescriptors.TOUCH_MAX
+        t.begin(0); assertTrue(out.isEmpty()); t.down(3, most, most, 1); t.down(4, 0, most / 2, 2); t.moved(3); t.release(4); assertEquals(5, out.size)
+        assertEquals(listOf(0, 0, 0, 14, 0, 0, 6, 1, 3, 1919 shr 8, 1919 and 255, 1079 shr 8, 1079 and 255, 0), out[0].map { it.toInt() and 0xFF })
+        assertEquals(listOf(2, 0, 11, 2), out[2].slice(4..7).map { it.toInt() }); assertEquals(1, out[3][4].toInt()); assertEquals(3, out[3][8].toInt()); assertEquals(4, out[4][8].toInt())
+        assertEquals(34, TouchBack.farewell(TouchWay.Kind.PLACES).size)
+    }
+
+    /** The picture is turned to the right by 90: what was its left lower corner is now left at the top. */
+    @Test fun fingersFindTheirPlaceInATurnedPicture() {
+        assertEquals(0f to 1f, TouchBack.unturn(0f, 0f, 90)); assertEquals(0f to 0f, TouchBack.unturn(1f, 0f, 90)); assertEquals(1f to 0f, TouchBack.unturn(1f, 1f, 90))
+        assertEquals(1f to 0f, TouchBack.unturn(0f, 0f, 270)); assertEquals(1f to 1f, TouchBack.unturn(0f, 0f, 180)); assertEquals(0.25f to 0.5f, TouchBack.unturn(0.25f, 0.5f, 0))
     }
 
     /** Written for `edid-decode`, which knows the standard better than we do. */
@@ -155,7 +196,7 @@ class ScreenTest {
         val good = "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\nRequire: org.wfa.wfd1.0\r\n\r\nSET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0\r\nCSeq: 4\r\nContent-Length: 27\r\n\r\nwfd_trigger_method: SETUP\r\nRTSP/1.0 200 OK\r\nCSeq: 2\r\nSession: 1;timeout=30\r\n\r\n".toByteArray()
         repeat(20_000) {
             val b = good.copyOf(random.nextInt(good.size + 1)); repeat(random.nextInt(8)) { if (b.isNotEmpty()) b[random.nextInt(b.size)] = random.nextInt(256).toByte() }
-            try { WfdSink(ByteArrayInputStream(b), ByteArrayOutputStream(), "x", ScreenMode.FULL60, 1, Edid.upright(2400, 1080), object : WfdSink.Events { override fun onMode(size: ScreenSize?) {}; override fun onPlaying() {} }).run() } catch (_: IOException) {}
+            try { WfdSink(ByteArrayInputStream(b), ByteArrayOutputStream(), "x", ScreenMode.FULL60, 1, Edid.upright(2400, 1080), true, object : WfdSink.Events { override fun onTouch(way: TouchWay?) {}; override fun onMode(size: ScreenSize?) {}; override fun onPlaying() {} }).run() } catch (_: IOException) {}
         }
     }
 
@@ -163,7 +204,8 @@ class ScreenTest {
 
     @Test(timeout = 30_000) fun aSessionPutsBlocksTogetherHoweverTheyAreCut() {
         val ends = java.util.concurrent.LinkedBlockingQueue<String>(); val pictures = java.util.concurrent.LinkedBlockingQueue<ByteArray>(); val sent = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
-        val s = ScreenSession("x", ScreenMode.FULL60, emptyList(), { sent.add(it) }, object : ScreenSession.Events {
+        val s = ScreenSession("x", ScreenMode.FULL60, emptyList(), false, { sent.add(it) }, object : ScreenSession.Events {
+            override fun onTouch(way: TouchWay?) {}
             override fun onPlaying() {}; override fun onMode(size: ScreenSize?) {}; override fun onSound(data: ByteArray, micros: Long) {}
             override fun onPicture(data: ByteArray, micros: Long, key: Boolean) { pictures.add(data) }; override fun onEnd(why: String) { ends.add(why) }
         })

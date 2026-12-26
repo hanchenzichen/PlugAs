@@ -44,12 +44,15 @@ object ScreenLab : HelperClient.Listener {
     }
     private fun until(what: String, ms: Long = 10000, ok: () -> Boolean) { val e = System.currentTimeMillis() + ms; while (!ok()) { expect(System.currentTimeMillis() < e) { "timed out: $what" }; Thread.sleep(30) } }
 
+    private val touched = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** Without a way back nothing of it goes anywhere. */
+    private fun sent(d: ByteArray): Boolean { c.send(DeviceKind.TOUCHSCREEN, d); Thread.sleep(200); return touched.isNotEmpty() }
     private var computer: Process? = null
     /** Without a word, as when it is switched off. */
     private fun gone() { computer?.let { p -> p.descendants().forEach { it.destroyForcibly() }; p.destroyForcibly(); p.waitFor() } }
     private fun computer(vararg command: String) {
         val p = ProcessBuilder(listOf("ip", "netns", "exec", "pc", "python3") + command).redirectErrorStream(true).start(); computer = p
-        thread(isDaemon = true) { runCatching { p.inputStream.bufferedReader().forEachLine { println("    computer: $it") } } }
+        thread(isDaemon = true) { runCatching { p.inputStream.bufferedReader().forEachLine { if (it.startsWith("touch: ")) touched.add(it.removePrefix("touch: ")) else println("    computer: $it") } } }
         until("computer listens") { sh("ip netns exec pc ss -ltn").contains(":7236 ") }
         // As on the phone: only who has spoken to it is known.
         sh("ip netns exec pc python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind((\"$COMPUTER\",0)); s.sendto(b\"x\",(\"192.168.49.1\",9))'")
@@ -59,11 +62,12 @@ object ScreenLab : HelperClient.Listener {
     private fun listening() = sh("ss -lun").contains(":${ScreenSession.PORT} ")
 
     /** What the app has behind the helper. */
-    private class Shown { var pictures = 0; var bytes = 0L; @Volatile var playing = false; val ends = LinkedBlockingQueue<String>(); lateinit var session: ScreenSession; val file = File(work, "shown.h264").outputStream().buffered() }
-    private fun show(address: String = COMPUTER): Shown {
+    private class Shown { @Volatile var touch: TouchWay? = null; var pictures = 0; var bytes = 0L; @Volatile var playing = false; val ends = LinkedBlockingQueue<String>(); lateinit var session: ScreenSession; val file = File(work, "shown.h264").outputStream().buffered() }
+    private fun show(address: String = COMPUTER, touch: Boolean = false): Shown {
         val s = Shown()
-        s.session = ScreenSession("My phone", ScreenMode.FULL60, emptyList(), { c.send(DeviceKind.SCREEN, it) }, object : ScreenSession.Events {
+        s.session = ScreenSession("My phone", ScreenMode.FULL60, emptyList(), touch, { c.send(DeviceKind.SCREEN, it) }, object : ScreenSession.Events {
             override fun onPlaying() { s.playing = true }
+            override fun onTouch(way: TouchWay?) { s.touch = way }
             override fun onMode(size: ScreenSize?) {}
             override fun onPicture(data: ByteArray, micros: Long, key: Boolean) { s.pictures++; s.bytes += data.size; s.file.write(data) }
             override fun onSound(data: ByteArray, micros: Long) {}
@@ -116,6 +120,26 @@ object ScreenLab : HelperClient.Listener {
             expect(program().isEmpty() && !listening() && wifi.readText().trim() == "before") { "left over" }
             println("    after ${(System.nanoTime() - t) / 1_000_000} ms")
             until("the computer has heard the goodbye") { computer?.isAlive == false }
+        }
+        fun picture(name: String) { c.openScreen("DIRECT-PA-PlugAs"); computer("$lab/screen-source.py", COMPUTER, "7236", "30", "0", name) }
+        for (kind in TouchWay.Kind.values()) check("fingers reach the computer as $kind, the program has no rights, and its end lifts them") {
+            touched.clear(); picture(kind.name); val s = show(touch = true); until("asked for") { s.touch != null }; expect(s.touch!!.kind == kind) { s.touch }
+            expect(!sent(byteArrayOf(1))) { "before" }; c.touchScreen(s.touch!!.port, TouchBack.farewell(kind)); val t = TouchBack(kind, ScreenMode.FULL60.size) { c.send(DeviceKind.TOUCHSCREEN, it) }
+            val p = program(); expect(p.size == 2) { p }; for (one in p) File("/proc/$one/status").readText().let { for (line in listOf("Uid:\t9999\t9999\t9999\t9999", "CapEff:\t0000000000000000", "NoNewPrivs:\t1", "Seccomp:\t2")) expect(line in it) { it } }
+            t.begin(1); t.down(1, 0, 32767, 2); repeat(500) { t.move(1, it * 60, 32767); t.moved(3L + it); Thread.sleep(1) }; t.up(1, 600); t.down(1, 5, 5, 700)
+            until("all of it") { touched.count { "finger" in it } == 502 }; expect(s.session.lost == 0) { "${s.session.lost} lost" }
+            // Without a word from the app
+            if (kind == TouchWay.Kind.HID) c.leaveScreen() else { helper.destroyForcibly() }
+            until("lifted") { touched.lastOrNull() == "all up" }; until("gone") { program().isEmpty() }; if (kind != TouchWay.Kind.HID) start()
+        }
+        check("the way back is refused, breaks, or takes nothing: the picture goes on") {
+            touched.clear(); picture("HID"); val s = show(touch = true); until("asked for") { s.touch != null }; until("pictures") { s.pictures > 10 }
+            for (port in listOf(1, 7236)) try { c.touchScreen(port, ByteArray(0)); expect(port == 7236) { "allowed $port" } } catch (e: PlugException) { expect(port == 1) { e } }
+            try { c.touchScreen(0, ByteArray(0)); throw AssertionError("allowed") } catch (_: PlugException) {}; try { c.touchScreen(9, ByteArray(1000)); throw AssertionError("allowed") } catch (_: PlugException) {}
+            // Its other port takes a connection and reads nothing
+            c.touchScreen(s.touch!!.port + 1, ByteArray(200)); repeat(3000) { c.send(DeviceKind.TOUCHSCREEN, ByteArray(30000)) }
+            until("only the picture is left") { program().size == 1 }; val before = s.pictures; until("pictures go on") { s.pictures > before + 60 }
+            val t = System.nanoTime(); c.leaveScreen(); expect(System.nanoTime() - t < 3_000_000_000L) { "slow" }
         }
         check("only Wi-Fi Direct, only real addresses, only after opening") {
             fun refused(what: String, block: () -> Unit) { try { block() } catch (e: PlugException) { return }; throw AssertionError("allowed: $what") }

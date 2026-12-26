@@ -114,6 +114,8 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
 
     fun joinScreen(network: String, address: String, port: Int) = connected().joinScreen(network, address, port)
 
+    fun touchScreen(port: Int, farewell: ByteArray) = connected().touchScreen(port, farewell)
+
     fun leaveScreen() {
         client?.leaveScreen()
     }

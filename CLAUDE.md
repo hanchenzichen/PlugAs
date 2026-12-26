@@ -16,7 +16,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
 
-- The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root; `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `core/screen/Edid.kt` what an upright screen says about itself (check it with `edid-decode -c`), `ui/ScreenPanel.kt` the screen.
+- The second screen: `native/plugscreen.c` holds the wire to the one computer after giving up root, and a second copy of it the way back for fingers (`TouchBack.kt`, off unless the user turns it on before connecting); `core/screen/` is everything behind it (`ScreenHost` in the helper; `ScreenSession`, `WfdSink`, `StreamReader` in the app). `WfdGate.kt` is a process of its own that tells Android's Wi-Fi about the screen and puts it back, started a second time through `native/plugshell.c` as the user of adb. `ScreenLink.kt` is Wi-Fi Direct, `ScreenPlayer.kt` the decoder, `core/screen/Edid.kt` what an upright screen says about itself (check it with `edid-decode -c`), `ui/ScreenPanel.kt` the screen.
 
 ## How it works
 The app starts `core/HelperMain` as root with `su -c ... app_process` from its own APK and talks to it over stdin and stdout.

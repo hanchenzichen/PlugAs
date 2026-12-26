@@ -696,6 +696,11 @@ class Store(private val prefs: SharedPreferences) {
         get() = prefs.getInt("screen-turn", 90).takeIf { it == 270 || it == 0 } ?: 90
         set(v) = prefs.edit().putInt("screen-turn", v).apply()
 
+    /** Whether fingers on the computer's picture go to the computer. */
+    var screenTouch: Boolean
+        get() = prefs.getBoolean("screen-touch", false)
+        set(v) = prefs.edit().putBoolean("screen-touch", v).apply()
+
     /** Whether the user has read what to change on the computer for that. */
     var toldUpright: Boolean
         get() = prefs.getBoolean("told-upright", false)

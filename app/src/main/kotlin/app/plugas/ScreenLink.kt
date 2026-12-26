@@ -15,6 +15,7 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.WindowManager
 import app.plugas.core.Delay
 import app.plugas.core.DeviceKind
@@ -23,12 +24,15 @@ import app.plugas.core.PlugException
 import app.plugas.core.PlugRequest
 import app.plugas.core.screen.Edid
 import app.plugas.core.screen.ScreenSize
+import app.plugas.core.screen.TouchBack
+import app.plugas.core.screen.TouchWay
 import app.plugas.core.screen.ScreenSession
 import app.plugas.ui.SinceApi
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 /** A computer that wants to put its picture on this phone, and how to reach it. */
 class ScreenGuest(val name: String, val network: String, val address: String, val port: Int, /** Tells it from others; never shown or logged. */ val id: String = "")
@@ -49,6 +53,9 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
 
         /** The computer that was let in is gone. [again] has to be called before the next one can come. */
         fun onGone(why: String)
+
+        /** The computer takes fingers now, or no more. */
+        fun onTouch()
     }
 
     val player = ScreenPlayer { events.onLog("screen: $it") }
@@ -73,6 +80,16 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
 
     /** The user holds the phone upright, so the next computer is told that this screen stands upright. */
     @Volatile var upright = false
+
+    /** The user wants to touch the computer's picture. Said to the next computer, because it only asks once. */
+    @Volatile var wantsTouch = false
+
+    /** Takes the fingers, once the computer has opened a way for them. For the main thread only. */
+    @Volatile var touch: TouchBack? = null
+        private set
+
+    /** What the computer said about fingers last. */
+    @Volatile private var touchWay: TouchWay? = null
 
     /** The name under which the computer lists this phone. */
     @Volatile var phoneName = ""
@@ -139,11 +156,13 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
         events.onGuest(null)
         events.onState(Way.DIRECT, LinkState.NEGOTIATING)
         player.start()
+        touch = null
+        touchWay = null
         val phone = app.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
         // Only for an upright one is anything said that no computer has been seen to accept yet.
         val wanted = if (!upright) emptyList() else Edid.upright(maxOf(phone.width(), phone.height()), minOf(phone.width(), phone.height())).filter { player.can(it) }
         events.onLog("screen: offers up to ${player.best}, upright $wanted")
-        val fresh = ScreenSession(phoneName.ifEmpty { "PlugAs" }, player.best, wanted, { usb.send(DeviceKind.SCREEN, it) }, SessionEvents())
+        val fresh = ScreenSession(phoneName.ifEmpty { "PlugAs" }, player.best, wanted, wantsTouch, { usb.send(DeviceKind.SCREEN, it) }, SessionEvents())
         session = fresh
         try {
             usb.joinScreen(who.network, who.address, who.port)
@@ -159,6 +178,33 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
         override fun onMode(size: ScreenSize?) {
             events.onLog("screen: the computer picked $size")
             player.mode = size
+        }
+
+        override fun onTouch(way: TouchWay?) {
+            if (way == touchWay) return
+            touchWay = way
+            if (touch != null) {
+                touch = null
+                events.onTouch()
+            }
+            events.onLog("screen: touch $way")
+            if (way == null) return
+            val from = session
+            // The computer waits for an answer here, and this may take a moment.
+            thread(name = "screen-touch", isDaemon = true) {
+                try {
+                    usb.touchScreen(way.port, TouchBack.farewell(way.kind))
+                    val back = TouchBack(way.kind, player.mode ?: player.best.size) { usb.send(DeviceKind.TOUCHSCREEN, it) }
+                    back.begin(SystemClock.uptimeMillis())
+                    if (session !== from || touchWay != way) return@thread
+                    touch = back
+                    events.onLog("screen: touch is ready")
+                    events.onTouch()
+                } catch (e: Exception) {
+                    // The picture goes on without it.
+                    events.onLog("screen: no touch, $e")
+                }
+            }
         }
 
         override fun onPicture(data: ByteArray, micros: Long, key: Boolean) {
@@ -190,6 +236,7 @@ class ScreenLink(private val app: Context, private val usb: UsbLink, private val
     private fun drop() {
         val s = session
         session = null
+        touch = null
         s?.leave()
         if (s != null) usb.leaveScreen()
         player.stop()

@@ -166,6 +166,7 @@ object Wire {
     const val SCREEN_LEAVE = 14
     const val SCREEN_CLOSE = 15
     const val WHY_BLUETOOTH = 16
+    const val SCREEN_TOUCH = 17
 
     // Replies
     const val OK = 100

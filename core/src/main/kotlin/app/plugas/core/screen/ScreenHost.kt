@@ -7,7 +7,9 @@ import app.plugas.core.PlugException
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 
 /**
@@ -18,6 +20,10 @@ import kotlin.concurrent.thread
 class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, private val toApp: (ByteArray) -> Unit) {
     private var gate: Process? = null
     private var line: Line? = null
+    private var joined = ""
+
+    /** The way back, for fingers. A program of its own, so that it can't disturb the picture. */
+    @Volatile private var back: Line? = null
 
     val isOpen: Boolean get() = gate != null
 
@@ -66,7 +72,35 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
         if (!INTERFACE.matches(network) || !File(paths.networks, network).exists()) throw PlugException(PlugError.BAD_REQUEST, "network $network")
         if (address.isNotEmpty() && !ADDRESS.matches(address)) throw PlugException(PlugError.BAD_REQUEST, "address")
         if (port !in 1..65535) throw PlugException(PlugError.BAD_REQUEST, "port $port")
-        line = Line(ProcessBuilder(paths.plugscreen.path, network, address.ifEmpty { "-" }, "$port", "${ScreenSession.PORT}").start())
+        joined = network
+        line = Line(ProcessBuilder(paths.plugscreen.path, network, address.ifEmpty { "-" }, "$port", "${ScreenSession.PORT}").start(), toApp)
+    }
+
+    /**
+     * Opens a way back to the computer that has joined, and to nobody else: only the port is the computer's
+     * to pick. Nothing that comes from there is passed on. [farewell] is sent last, whatever ends it.
+     */
+    fun touch(port: Int, farewell: ByteArray) {
+        val to = line?.peer(ANSWER_MILLIS) ?: throw PlugException(PlugError.NOT_PLUGGED, "screen")
+        if (port !in 1..65535 || farewell.size > MOST_FAREWELL) throw PlugException(PlugError.BAD_REQUEST, "touch")
+        endTouch()
+        val b = Line(ProcessBuilder(paths.plugscreen.path, joined, to, "$port", "back", farewell.joinToString("") { "%02x".format(it) }).start()) {}
+        if (b.peer(ANSWER_MILLIS) == null) {
+            b.close()
+            throw PlugException(PlugError.INTERNAL, "the computer takes no touch")
+        }
+        back = b
+    }
+
+    /** False if there is no way back. */
+    fun point(data: ByteArray): Boolean {
+        (back ?: return false).send(data)
+        return true
+    }
+
+    private fun endTouch() {
+        back?.close()
+        back = null
     }
 
     /** Never waits: a computer that takes nothing more loses the line. */
@@ -76,6 +110,7 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
 
     /** When this returns, everything that came over the wire has been passed on. */
     fun leave() {
+        endTouch()
         line?.close()
         line = null
     }
@@ -98,10 +133,24 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
         p.destroyForcibly()
     }
 
-    private inner class Line(private val process: Process) {
+    private class Line(private val process: Process, private val heard: (ByteArray) -> Unit) {
         private val queue = ArrayBlockingQueue<ByteArray>(QUEUE)
+        private val met = CompletableFuture<String?>()
         private val reader = thread(name = "screen-in", isDaemon = true) { readLoop() }
         private val writer = thread(name = "screen-out", isDaemon = true) { writeLoop() }
+
+        /** The computer's address once connected, or null if that comes to nothing. */
+        fun peer(millis: Long): String? = try {
+            met.get(millis, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            null
+        }
+
+        /** The program's first words, from before it listens to anybody: "C", a length of 4, and the address. */
+        private fun meet(first: ByteArray) {
+            val a = first.map { it.toInt() and 0xFF }
+            met.complete(if (a.size >= 8 && a.subList(0, 4) == listOf('C'.code, 0, 0, 4)) a.subList(4, 8).joinToString(".") else null)
+        }
 
         fun send(data: ByteArray) {
             if (data.isNotEmpty() && !queue.offer(data)) process.destroyForcibly()
@@ -113,12 +162,16 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
                 while (true) {
                     val n = process.inputStream.read(buffer)
                     if (n < 0) break
-                    if (n > 0) toApp(buffer.copyOf(n))
+                    if (n <= 0) continue
+                    val said = buffer.copyOf(n)
+                    if (!met.isDone) meet(said)
+                    heard(said)
                 }
             } catch (_: IOException) {
             }
+            met.complete(null)
             // The app must hear of the end, however it came.
-            toApp(ByteArray(0))
+            heard(ByteArray(0))
         }
 
         private fun writeLoop() {
@@ -150,6 +203,8 @@ class ScreenHost(private val paths: Paths, private val log: (String) -> Unit, pr
         const val READY = "ready"
         private const val GATE_SECONDS = 12L
         private const val QUEUE = 200
+        private const val ANSWER_MILLIS = 4000L
+        private const val MOST_FAREWELL = 256
         private val NETWORK = Regex("[A-Za-z0-9-]{1,32}")
 
         /** Names of Wi-Fi Direct networks. The Wi-Fi at home and the mobile network never match. */

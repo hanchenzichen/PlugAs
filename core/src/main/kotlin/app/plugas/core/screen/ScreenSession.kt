@@ -13,11 +13,14 @@ import kotlin.concurrent.thread
  * blocks of `native/plugscreen.c` and is only looked at here, in the app, which has neither root nor a
  * network. [send] takes what goes back.
  */
-class ScreenSession(name: String, best: ScreenMode, upright: List<ScreenSize>, private val send: (ByteArray) -> Unit, private val events: Events) {
+class ScreenSession(name: String, best: ScreenMode, upright: List<ScreenSize>, touch: Boolean, private val send: (ByteArray) -> Unit, private val events: Events) {
     interface Events {
         /** Called once. */
         fun onPlaying()
         fun onMode(size: ScreenSize?)
+
+        /** See [WfdSink.Events]. May come more than once, and before the picture. */
+        fun onTouch(way: TouchWay?)
 
         /** See [StreamReader.Events]. On a thread of its own, which may take its time: old pictures are then left out. */
         fun onPicture(data: ByteArray, micros: Long, key: Boolean)
@@ -42,9 +45,10 @@ class ScreenSession(name: String, best: ScreenMode, upright: List<ScreenSize>, p
         override fun write(b: Int) = write(byteArrayOf(b.toByte()))
         override fun write(b: ByteArray) = send(b)
         override fun write(b: ByteArray, off: Int, len: Int) = send(b.copyOfRange(off, off + len))
-    }, name, best, PORT, upright, object : WfdSink.Events {
+    }, name, best, PORT, upright, touch, object : WfdSink.Events {
         override fun onMode(size: ScreenSize?) = events.onMode(size)
         override fun onPlaying() = events.onPlaying()
+        override fun onTouch(way: TouchWay?) = events.onTouch(way)
     })
 
     private val reader = StreamReader(object : StreamReader.Events {

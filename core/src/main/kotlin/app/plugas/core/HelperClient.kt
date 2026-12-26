@@ -119,6 +119,14 @@ class HelperClient(private val process: Process, private val listener: Listener)
         call(Wire.SCREEN_JOIN, Wire.body { writeUTF(network); writeUTF(address); writeInt(port) }, 60)
     }
 
+    /**
+     * Opens a way back to the computer that is showing its picture. From then on what is sent as
+     * [DeviceKind.TOUCHSCREEN] goes there, and [farewell] when it ends, whatever the reason.
+     */
+    fun touchScreen(port: Int, farewell: ByteArray) {
+        call(Wire.SCREEN_TOUCH, Wire.body { writeInt(port); writeShort(farewell.size); write(farewell) }, 60)
+    }
+
     fun leaveScreen() {
         call(Wire.SCREEN_LEAVE, ByteArray(0), 60)
     }

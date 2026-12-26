@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.plugas.ui
 
+import android.annotation.SuppressLint
 import android.graphics.Color
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -14,6 +17,9 @@ import android.widget.ScrollView
 import app.plugas.Engine
 import app.plugas.LinkState
 import app.plugas.R
+import app.plugas.core.HidDescriptors
+import app.plugas.core.screen.TouchBack
+import kotlin.math.roundToInt
 
 /** What to do where the computer's picture has another shape than the phone. */
 enum class ScreenFit { WHOLE, STRETCH, CROP }
@@ -84,6 +90,13 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
                 }.toTypedArray(),
                 gap = 10,
             ),
+            host.store.screenTouch.let { on ->
+                button(Texts.screenTouch(on), if (on) Kit.Look.MAIN else Kit.Look.PLAIN, R.drawable.ic_touch_app) {
+                    host.store.screenTouch = !on
+                    shown = null
+                    refresh()
+                }.apply { isSelected = on }
+            },
             button(Texts.SCREEN_MODES, Kit.Look.PLAIN, R.drawable.ic_layers) { explainModes(host) },
             button(Texts.SCREEN_HELP, Kit.Look.PLAIN) {
                 host.ask(
@@ -104,6 +117,7 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
                 button(Texts.SCREEN_REFUSE, Kit.Look.SOFT) { Engine.answer(false) }.at(weighted()),
                 button(Texts.SCREEN_ALLOW, Kit.Look.MAIN) {
                     Engine.screen?.upright = host.store.screenUpright
+                    Engine.screen?.wantsTouch = host.store.screenTouch
                     Engine.answer(true)
                 }.at(weighted()),
                 gap = 12,
@@ -145,8 +159,53 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
                 if (picture === surface || picture == null) player.show(null)
             }
         })
+        surface.setOnTouchListener { v, e -> touched(v, e) }
         view.addView(surface, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         view.post { fit() }
+    }
+
+    /** Whether fingers go to the computer now. */
+    val touching get() = host.store.screenTouch && Engine.screen?.touch != null
+
+    /** Those that began on the picture. The others are for the buttons. */
+    private var held = false
+
+    @SuppressLint("ClickableViewAccessibility") // With touch on, a tap is the computer's. The bar at the edge is for the rest.
+    private fun touched(v: View, e: MotionEvent): Boolean {
+        val back = Engine.screen?.touch
+        if (back == null || !host.store.screenTouch) {
+            held = false
+            return false
+        }
+        val i = e.actionIndex
+        val millis = e.eventTime
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                held = true
+                val (x, y) = place(v, e.getX(i), e.getY(i))
+                back.down(e.getPointerId(i), x, y, millis)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (n in 0 until e.pointerCount) {
+                    val (x, y) = place(v, e.getX(n), e.getY(n))
+                    back.move(e.getPointerId(n), x, y)
+                }
+                back.moved(millis)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> back.up(e.getPointerId(i), millis)
+            MotionEvent.ACTION_CANCEL -> back.release(millis)
+        }
+        return held
+    }
+
+    /** From the phone's screen to the computer's picture as it was sent. */
+    private fun place(v: View, x: Float, y: Float): Pair<Int, Int> {
+        val (across, down) = TouchBack.unturn((x / v.width).coerceIn(0f, 1f), (y / v.height).coerceIn(0f, 1f), Engine.screen?.player?.turned ?: 0)
+        return (across * HidDescriptors.TOUCH_MAX).roundToInt() to (down * HidDescriptors.TOUCH_MAX).roundToInt()
+    }
+
+    override fun release() {
+        Engine.screen?.touch?.release(SystemClock.uptimeMillis())
     }
 
     private val pictureTurn get() = if (host.store.screenUpright) host.store.screenTurn else 0
@@ -200,6 +259,8 @@ class ScreenPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     }
 
     companion object {
+        fun explainTouch(host: MainActivity) = host.ask(Texts.SCREEN_TOUCH_NONE, Texts.SCREEN_TOUCH_BODY, null, Choice(Texts.CLOSE))
+
         fun explainUpright(host: MainActivity) = host.ask(Texts.SCREEN_UPRIGHT, Texts.SCREEN_UPRIGHT_BODY, null, Choice(Texts.CLOSE))
 
         /** The computer decides this, so it is a list to read and not one to tap. */

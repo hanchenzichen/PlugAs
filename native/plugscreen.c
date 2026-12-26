@@ -7,6 +7,10 @@
  * Usage: plugscreen <name of the Wi-Fi Direct interface> <address of the computer, or - to look it up>
  *                   <port at the computer> <our port for the picture>
  *
+ *        plugscreen <interface> <address> <port> back <last words, as hexadecimal numbers>
+ *                   The way back for fingers: carries input to the computer, and nothing it says to anybody.
+ *                   When the input ends, for whatever reason, the last words are sent, so that no finger stays down.
+ *
  * It never waits for a connection from outside: it calls the computer, and for the picture it takes
  * packets from that one address on that one interface. Input goes to the computer as it is. Output
  * comes in blocks: a letter, three bytes of length, highest first, and the content. "C" is the address
@@ -207,6 +211,51 @@ static void give_up_rights(void)
 #endif
 }
 
+static int digit(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
+
+/* Only this one direction. What the computer says is read, or it might stop taking anything, and dropped. */
+static int way_back(const char *interface, uint32_t to, int port, const char *farewell)
+{
+	static unsigned char in[4096], ignored[4096], last[256];
+	unsigned length = 0, done = 0, words = 0;
+	int tcp = to ? call(interface, to, port) : -1, ending = 0;
+	struct pollfd p[2];
+
+	if (tcp < 0) end("the computer does not answer");
+	for (; words < sizeof(last) && digit(farewell[0]) >= 0 && digit(farewell[1]) >= 0; farewell += 2) last[words++] = digit(farewell[0]) << 4 | digit(farewell[1]);
+	give_up_rights();
+	memcpy(room(4), &to, 4);
+	put('C', 4);
+	flush();
+	p[0].fd = 0;
+	p[1].fd = tcp;
+	for (;;) {
+		p[0].events = length ? 0 : POLLIN;
+		p[1].events = POLLIN | (length ? POLLOUT : 0);
+		p[0].revents = p[1].revents = 0;
+		if (wait_for(p, 2, -1) < 0) {
+			if (errno == EINTR) continue;
+			end("waiting");
+		}
+		if (p[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+			int n = read(tcp, ignored, sizeof(ignored));
+			if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) end("closed");
+		}
+		if (length && p[1].revents & POLLOUT) {
+			int n = write(tcp, in + done, length - done);
+			if (n > 0) { done += n; if (done == length) length = done = 0; }
+			else if (errno != EAGAIN && errno != EINTR) end("connection lost");
+		}
+		/* The helper is gone and the computer takes nothing: no use in waiting. */
+		if (p[0].revents && length) { if (++ending > 100) return 0; struct pollfd t = { .fd = tcp, .events = POLLOUT }; wait_for(&t, 1, 10); continue; }
+		if (p[0].revents) {
+			int n = read(0, in, sizeof(in));
+			if (n == 0) { write(tcp, last, words); return 0; }
+			if (n > 0) length = n;
+		}
+	}
+}
+
 int main(int argc, char **argv)
 {
 	static unsigned char in[4096];
@@ -216,8 +265,9 @@ int main(int argc, char **argv)
 	long long until = now() + PATIENCE_MILLIS;
 	struct pollfd p[3];
 
-	if (argc != 5 || strlen(argv[1]) > 15) return 2;
+	if ((argc != 5 && argc != 6) || strlen(argv[1]) > 15) return 2;
 	port = atoi(argv[3]);
+	if (argc == 6) return strcmp(argv[4], "back") ? 2 : way_back(argv[1], address(argv[2]), port, argv[5]);
 	struct sockaddr_in here = { .sin_family = AF_INET, .sin_port = __builtin_bswap16(atoi(argv[4])) };
 
 	udp = check(my_syscall3(__NR_socket, AF_INET, DATAGRAM, 0));

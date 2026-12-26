@@ -44,7 +44,8 @@ class ScreenPlayer(private val log: (String) -> Unit) {
         }
 
     /** What the running decoder does. */
-    @Volatile private var turned = 0
+    @Volatile var turned = 0
+        private set
 
     /** The decoder failed again and again, so there is no use in going on. */
     @Volatile var broken = false
