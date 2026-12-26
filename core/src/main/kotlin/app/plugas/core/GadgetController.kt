@@ -304,10 +304,12 @@ class GadgetController(
         // a revision as far as the four digits go.
         GadgetFs.write(File(ours, "bcdDevice"), "0x%04x".format(revision(kinds)))
         GadgetFs.write(File(ours, "bcdUSB"), "0x0200")
-        // "See the interface association": needed for functions with more than one interface.
-        GadgetFs.write(File(ours, "bDeviceClass"), "0xEF")
-        GadgetFs.write(File(ours, "bDeviceSubClass"), "0x02")
-        GadgetFs.write(File(ours, "bDeviceProtocol"), "0x01")
+        // "See the interface association": needed for functions with more than one interface. Only for those,
+        // because the firmware of many computers then doesn't take a keyboard for one before a system runs.
+        val associated = kinds.any { it.interfaces > 1 }
+        GadgetFs.write(File(ours, "bDeviceClass"), if (associated) "0xEF" else "0x00")
+        GadgetFs.write(File(ours, "bDeviceSubClass"), if (associated) "0x02" else "0x00")
+        GadgetFs.write(File(ours, "bDeviceProtocol"), if (associated) "0x01" else "0x00")
 
         val strings = File(ours, "strings/$ENGLISH")
         GadgetFs.mkdir(strings)

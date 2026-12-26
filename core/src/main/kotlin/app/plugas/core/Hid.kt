@@ -64,7 +64,7 @@ object HidDescriptors {
         0xC0
     )
 
-    const val GAMEPAD_REPORT_LENGTH = 7
+    const val GAMEPAD_REPORT_LENGTH = 9
 
     /** 16 buttons, a hat switch and four 8-bit axes. */
     fun gamepad(id: Int) = bytes(
@@ -79,6 +79,9 @@ object HidDescriptors {
         0x75, 0x04, 0x95, 0x01, 0x81, 0x01, // padding
         0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35,
         0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02, // X, Y, Z, Rz
+        // The triggers once more as pedals. Without them games take the right stick for the triggers.
+        0x05, 0x02, 0x09, 0xC5, 0x09, 0xC4,
+        0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02, // brake, accelerator
         0xC0
     )
 
@@ -378,7 +381,16 @@ data class GamepadState(
         (hat and 0x0F).toByte(),
         x.coerceIn(-127, 127).toByte(), y.coerceIn(-127, 127).toByte(),
         z.coerceIn(-127, 127).toByte(), rz.coerceIn(-127, 127).toByte(),
+        trigger(LEFT_TRIGGER), trigger(RIGHT_TRIGGER),
     )
+
+    /** On a screen they are pressed or not, nothing between. */
+    private fun trigger(bit: Int): Byte = if (buttons shr bit and 1 == 1) -1 else 0
+
+    private companion object {
+        const val LEFT_TRIGGER = 8
+        const val RIGHT_TRIGGER = 9
+    }
 }
 
 /**

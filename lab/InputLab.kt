@@ -31,6 +31,30 @@ with open(sys.argv[1], 'rb') as f: print(*struct.unpack('6i', fcntl.ioctl(f, 0x8
         }
     }
 
+    /** What a game makes of the gamepad that [send] speaks for. */
+    fun game(send: (ByteArray) -> Unit) {
+        val p = ProcessBuilder("python3", "-I", File(System.getProperty("lab.dir"), "pad-client.py").path).redirectErrorStream(true).start()
+        val said = java.util.concurrent.LinkedBlockingQueue<String>(); kotlin.concurrent.thread(isDaemon = true) { runCatching { p.inputStream.bufferedReader().forEachLine { said.add(it) } } }
+        fun hear(want: String): String { val seen = ArrayList<String>(); while (true) { val l = said.poll(20, java.util.concurrent.TimeUnit.SECONDS) ?: throw AssertionError("no $want, but $seen"); seen.add(l); if (l.startsWith(want)) return l } }
+        try {
+            println("    " + hear("MAPPING")); println("    " + hear("READY")); Thread.sleep(300)
+            val names = mapOf(0 to "a", 1 to "b", 3 to "x", 4 to "y", 6 to "leftshoulder", 7 to "rightshoulder", 8 to "lefttrigger", 9 to "righttrigger", 10 to "back", 11 to "start", 13 to "leftstick", 14 to "rightstick")
+            val wrong = ArrayList<String>()
+            fun one(what: String, state: GamepadState, name: String, value: (Int) -> Boolean) {
+                said.clear(); send(state.report()); Thread.sleep(250)
+                // An axis that moves for the first time says first that it was in the middle.
+                val all = ArrayList<String>().also { said.drainTo(it) }.map { it.split(' ') }.filter { it[2] != "0" }
+                if (all.size != 1 || all[0][1] != name || !value(all[0][2].toInt())) wrong.add("$what is $all and not $name")
+                send(GamepadState().report()); Thread.sleep(150)
+            }
+            for ((bit, name) in names) one("button $bit", GamepadState(buttons = 1 shl bit), name) { it > 0 }
+            for ((hat, name) in mapOf(1 to "dpup", 3 to "dpright", 5 to "dpdown", 7 to "dpleft")) one("hat $hat", GamepadState(hat = hat), name) { it == 1 }
+            one("left stick right", GamepadState(x = 127), "leftx") { it > 30000 }; one("left stick down", GamepadState(y = 127), "lefty") { it > 30000 }
+            one("right stick right", GamepadState(z = 127), "rightx") { it > 30000 }; one("right stick up", GamepadState(rz = -127), "righty") { it < -30000 }
+            expect(wrong.isEmpty()) { wrong }
+        } finally { p.destroyForcibly() }
+    }
+
     fun run(before: String) {
         lateinit var c: HelperClient
         fun plug(vararg k: DeviceKind) { c.plug(PlugRequest(k.toSet())); LabTest.ready() }
@@ -67,6 +91,11 @@ with open(sys.argv[1], 'rb') as f: print(*struct.unpack('6i', fcntl.ioctl(f, 0x8
             val end = moment(ev); expect(end[ABS to 8] == 0 && end[ABS to 9] == 0 && end[ABS to 16] == 0 && end.none { it.key.first == KEY && it.value != 0 }) { end }
             ev.close(); c.unplug()
         }
+        check("gamepad: a game finds each button and stick under its own name") {
+            plug(DeviceKind.GAMEPAD); input("PlugAs PlugAs Gamepad")
+            game { c.send(DeviceKind.GAMEPAD, it) }
+            c.unplug()
+        }
         check("knob: turned and pressed in its own language, and as a wheel and volume keys") {
             plug(DeviceKind.DIAL)
             val raw = java.io.RandomAccessFile(until("raw") { File("/dev").listFiles()!!.firstOrNull { it.name.startsWith("hidraw") } }, "r")
@@ -80,6 +109,16 @@ with open(sys.argv[1], 'rb') as f: print(*struct.unpack('6i', fcntl.ioctl(f, 0x8
             hears(MouseReport.of(0, wheel = 1)); val m = moment(wheel); println("    $m"); expect(m[REL to 8] == 1) { m }
             hears(ConsumerKey.report(ConsumerKey.VOLUME_UP)); hears(ConsumerKey.RELEASE); val k = moment(keys); println("    $k"); expect(k[KEY to 115] == 1) { k }
             wheel.close(); keys.close(); raw.close(); c.unplug()
+        }
+        check("a desktop puts each device in the right drawer") {
+            val drawers = mapOf(DeviceKind.KEYBOARD to "KEYBOARD", DeviceKind.MOUSE to "MOUSE", DeviceKind.TOUCHSCREEN to "TOUCHSCREEN", DeviceKind.GAMEPAD to "JOYSTICK", DeviceKind.PEN to "TABLET", DeviceKind.WHEEL to "JOYSTICK", DeviceKind.SCANNER to "KEYBOARD")
+            val wrong = ArrayList<String>()
+            for ((kind, want) in drawers) {
+                plug(kind); val name = until("$kind") { LabTest.rd("/proc/bus/input/devices").split("\n\n").firstOrNull { "PlugAs" in it }?.let { Regex("event\\d+").find(it)?.value } }
+                Thread.sleep(500); val said = KeyLab.tool("udevadm", "test-builtin", "input_id", "/sys/class/input/$name").second.lines().filter { it.startsWith("ID_INPUT_") && it.endsWith("=1") }.map { it.removePrefix("ID_INPUT_").removeSuffix("=1") }
+                println("    $kind: $said"); if (want !in said) wrong.add("$kind is $said"); c.unplug()
+            }
+            expect(wrong.isEmpty()) { wrong }
         }
         check("receiver for satellites: the computer reads the place, and what it writes stops nothing") {
             plug(DeviceKind.GPS, DeviceKind.SERIAL)

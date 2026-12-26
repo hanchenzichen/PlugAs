@@ -117,9 +117,9 @@ object LabTest : HelperClient.Listener {
         listOf("mass_storage.0", "midi.gs5", "ncm.0", "uac2.0", "uvc.0").forEach { File(g1, "functions/$it").mkdir() }
         java.nio.file.Files.createSymbolicLink(File(g1, "configs/b.1/f1").toPath(), File(g1, "functions/ncm.0").toPath())
         val part = System.getProperty("lab.part")
-        if (part.startsWith("camera") || part == "sound") {
+        if (part.startsWith("camera") || part == "sound" || part == "hour") {
             File(g1, "UDC").writeText("usbip-vudc.0\n")
-            if (part == "sound") SoundLab.run() else CameraLab.run(part)
+            if (part == "hour") SoundLab.hour() else if (part == "sound") SoundLab.run() else CameraLab.run(part)
             return end()
         }
         File(g1, "UDC").writeText("dummy_udc.0\n")
@@ -132,6 +132,8 @@ object LabTest : HelperClient.Listener {
         if (System.getProperty("lab.part") == "input") { InputLab.run(before); return end() }
         if (System.getProperty("lab.part") == "card") { CardLab.run(before); return end() }
         if (System.getProperty("lab.part") == "display") { DisplayLab.run(before); return end() }
+        if (System.getProperty("lab.part") == "long") { LongLab.run(before); return end() }
+        if (System.getProperty("lab.part") == "boot") { BootLab.run(before); return end() }
         if (System.getProperty("lab.part") == "print") { PrintLab.run(before); return end() }
         if (System.getProperty("lab.part") == "ask") { AskLab.run(before); return end() }
         WirelessLab.run()

@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.TextView
+import app.plugas.core.DeviceKind
 import app.plugas.core.GamepadState
 import app.plugas.core.HidDescriptors
 import app.plugas.core.Midi
@@ -345,6 +346,10 @@ class GamepadView(context: Context, private val kit: Kit, private val send: (Byt
     private val grabs = HashMap<Int, Int>()
     private var state = GamepadState()
 
+    init {
+        contentDescription = Texts.name(DeviceKind.GAMEPAD)
+    }
+
     fun release() {
         grabs.clear()
         for (s in stickValue) s.fill(0f)
@@ -490,6 +495,10 @@ class PianoView(context: Context, private val kit: Kit, private val send: (ByteA
     private val whites = intArrayOf(0, 2, 4, 5, 7, 9, 11)
     private val gap get() = kit.dp(2).toFloat()
     private val whiteCount get() = if (width > height) 14 else 8
+
+    init {
+        contentDescription = Texts.name(DeviceKind.MIDI)
+    }
 
     fun shift(by: Int) {
         release()

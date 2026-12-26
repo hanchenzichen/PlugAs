@@ -101,6 +101,7 @@ object WirelessLab {
             val seen = HashMap<Int, Int>(); while (seen.size < 2) ev.next(3).let { seen[it.second] = it.third }
             expect(seen[0] == 127 && seen[16] == 1) { seen }; send(DeviceKind.GAMEPAD, GamepadState().report()); ev.close()
         }
+        if (KeyLab.tool("python3", "-I", "-c", "import sdl2").first == 0) check("Bluetooth: a game finds each button and stick under its own name") { InputLab.game { send(DeviceKind.GAMEPAD, it) } }
         check("Bluetooth: everything is let go at the end") {
             val ev = LabTest.Events(LabTest.input("PlugAs Keyboard")); Thread.sleep(300)
             send(DeviceKind.KEYBOARD, KeyboardReport.press(Mod.SHIFT, 4)); expect(ev.next(1).third == 1) { "press" }

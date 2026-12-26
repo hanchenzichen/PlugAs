@@ -110,6 +110,7 @@ class Typist(private val host: MainActivity, private val kit: Kit) {
         setHintTextColor(kit.color.faint)
         background = kit.shape(kit.color.card, 20)
         with(kit) { pad(18, 14) }
+        minimumHeight = kit.dp(48)
         layoutParams = kit.matchWide()
     }
 
@@ -578,6 +579,7 @@ class SerialPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
         setHintTextColor(kit.color.faint)
         background = kit.shape(kit.color.card, 24)
         with(kit) { pad(16, 12) }
+        minimumHeight = kit.dp(48)
         isSingleLine = true
         imeOptions = EditorInfo.IME_ACTION_SEND
         setOnEditorActionListener { _, _, _ ->

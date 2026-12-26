@@ -57,6 +57,9 @@ aapt2 link -I "$frame" --manifest "$work/AndroidManifest.xml" --java "$work/gen"
   --min-sdk-version "$minSdk" --target-sdk-version "$targetSdk" --version-code "$versionCode" --version-name "$versionName" \
   "$work/res.zip"
 
+# The same code gives the same APK, byte by byte, wherever and whenever it is built: so no dates of today, and always in a row.
+pack() (cd "$1"; export TZ=UTC; find "$2" -exec touch -d 2026-01-01T00:00:00Z {} +; find "$2" -type f | LC_ALL=C sort | zip -qX@ "$work/base.apk")
+
 echo "kotlin"
 kotlin_flags=(-no-stdlib -no-reflect -jvm-target 1.8 -api-version 1.9 -language-version 2.1
   -Xlambdas=class -Xsam-conversions=class -Xstring-concat=inline)
@@ -86,11 +89,11 @@ dalvik-exchange --dex --min-sdk-version="$minSdk" --output="$work/dex/classes.de
 dexdump -d "$work/dex/classes.dex" > "$work/dex.txt"
 [ -s "$work/dex.txt" ]
 if grep -E 'invoke-(custom|polymorphic)' "$work/dex.txt"; then echo "invokedynamic left in the code" >&2; exit 1; fi
-(cd "$work/dex" && zip -q "$work/base.apk" classes.dex)
+pack "$work/dex" classes.dex
 
 echo "small programs"
 "$root/tools/build-native.sh" "$work/native"
-(cd "$work/native" && zip -qr "$work/base.apk" lib)
+pack "$work/native" lib
 
 echo "sign"
 key=${PLUGAS_KEYSTORE:-$HOME/.cache/plugas-build/debug.keystore}

@@ -72,16 +72,16 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 
 | Device | In the app | Bluetooth | Virtual machine | Real phone |
 | --- | --- | --- | --- | --- |
-| Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts | Yes | Passed | Untested |
+| Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts. Types before a system runs too; for that, leave out the serial port, MIDI, webcam and sound, or some computers won't take it | Yes | Passed; a new (UEFI) and an old (BIOS) virtual computer take it before a system runs; of 10,000 keys none was lost or stuck | Untested |
 | Mouse | Touchpad gestures, a scroll lane, three buttons, media keys | Yes | Passed | Untested |
 | Touchscreen | Touch the computer's screen from the phone, up to five fingers | No | Passed | Untested |
-| Gamepad | Two sticks, D-pad, 12 buttons; aim by moving the phone | Yes | Passed, the phone's motion sensors not tried | Untested |
+| Gamepad | Two sticks, D-pad, 12 buttons; aim by moving the phone | Yes | Passed, and SDL, which many games use, knows each button; the phone's motion sensors, Windows and Steam not tried | Untested |
 | Drawing tablet | Pressure, lean, pen button, eraser, hover, undo; without a pen, a finger with a force you choose | No | Passed; a real pen and drawing programs not tried | Untested |
 | Steering wheel | Turned with a finger or with the phone; gas, brake, gears, handbrake and 3 buttons; choose the angle for full lock | No | Passed, the phone's motion sensors not tried | Untested |
 | Knob | Volume, scrolling, or the wheel menu that Windows has | Yes, except the wheel menu | Passed; the menu of Windows not tried | Untested |
 | Scanner | QR codes, goods and parcel codes, through the camera | Yes | Typing passed; reading tested with drawn pictures only, the camera not at all | Untested |
-| USB drive | A new blank drive, or your own .img or .iso | No | Passed | Untested |
-| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | No | Passed | Untested |
+| USB drive | A new blank drive, or your own .img or .iso, also to start a computer from | No | Passed; both virtual computers start from it and load Linux; written and ejected 100 times without a damaged byte | Untested |
+| CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | No | Passed; both virtual computers start from it and load Linux | Untested |
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
 | GPS receiver | Place, speed, course and height once a second (height needs Android 14) | No | Passed, read with an existing program; real satellites and map software not tried | Untested |
@@ -135,7 +135,7 @@ No Android SDK, Gradle or Google server is needed. Ubuntu 24.04 is enough:
 
 ```bash
 sudo apt install openjdk-21-jdk-headless maven zip unzip aapt apksigner zipalign dalvik-exchange dexdump
-tools/build-apk.sh      # makes build/plugas-debug.apk
+tools/build-apk.sh      # makes build/plugas-debug.apk; the same code, tools and key give the same file, byte by byte
 tools/run-tests.sh      # unit tests
 ```
 
