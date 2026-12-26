@@ -176,7 +176,7 @@ class GadgetController(
      * True if the computer sends something on this node that has to be read: serial data, or the
      * keyboard lights on kernels that can't route them over the control pipe.
      */
-    fun sendsBack(kind: DeviceKind): Boolean = kind == DeviceKind.SERIAL ||
+    fun sendsBack(kind: DeviceKind): Boolean = kind == DeviceKind.SERIAL || kind == DeviceKind.GPS ||
         "hid" in kind.functions && GadgetFs.read(File(ours, "functions/${functionName(kind)}/no_out_endpoint")) != "1"
 
     private fun systemConnected(): Boolean =
@@ -288,7 +288,8 @@ class GadgetController(
         // The Linux Foundation's numbers for a gadget made of several functions.
         GadgetFs.write(File(ours, "idVendor"), "0x1d6b")
         GadgetFs.write(File(ours, "idProduct"), "0x0104")
-        // Windows remembers a device by its numbers, so every combination gets a revision of its own.
+        // Windows remembers a device by its numbers, so every combination gets a serial number of its own, and
+        // a revision as far as the four digits go.
         GadgetFs.write(File(ours, "bcdDevice"), "0x%04x".format(revision(kinds)))
         GadgetFs.write(File(ours, "bcdUSB"), "0x0200")
         // "See the interface association": needed for functions with more than one interface.
@@ -301,7 +302,7 @@ class GadgetController(
         GadgetFs.write(File(strings, "manufacturer"), "PlugAs")
         GadgetFs.write(File(strings, "product"), "PlugAs " + ordered(kinds).joinToString("+") { usbName(it) })
         // Deliberately not the phone's serial number.
-        GadgetFs.write(File(strings, "serialnumber"), "PLUGAS%04X".format(revision(kinds)))
+        GadgetFs.write(File(strings, "serialnumber"), serial(kinds))
 
         val config = File(ours, "configs/c.1")
         GadgetFs.mkdir(config)
@@ -333,6 +334,12 @@ class GadgetController(
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.GAMEPAD_REPORT_LENGTH, HidDescriptors.GAMEPAD)
             DeviceKind.TOUCHSCREEN ->
                 hid(dir, protocol = 0, subclass = 0, HidDescriptors.TOUCH_REPORT_LENGTH, HidDescriptors.TOUCH)
+            DeviceKind.PEN ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.PEN_REPORT_LENGTH, HidDescriptors.PEN)
+            DeviceKind.WHEEL ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.WHEEL_REPORT_LENGTH, HidDescriptors.WHEEL)
+            DeviceKind.DIAL ->
+                hid(dir, protocol = 0, subclass = 0, HidDescriptors.POINTER_REPORT_LENGTH, HidDescriptors.DIAL)
             // Its questions come through an endpoint of their own, as the standard for security keys wants it.
             DeviceKind.SECURITY_KEY ->
                 hid(dir, protocol = 0, subclass = 0, KeyHid.PACKET, HidDescriptors.SECURITY_KEY, lights = false)
@@ -369,16 +376,17 @@ class GadgetController(
         for (kind in kinds) {
             fun number(name: String) = GadgetFs.read(File(ours, "functions/${functionName(kind)}/$name"))
             val node = when (kind) {
-                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER, DeviceKind.SECURITY_KEY ->
+                DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER, DeviceKind.SECURITY_KEY,
+                DeviceKind.PEN, DeviceKind.WHEEL, DeviceKind.DIAL ->
                     File(paths.dev, "hidg" + number("dev").substringAfter(':'))
-                DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + number("port_num"))
+                DeviceKind.SERIAL, DeviceKind.GPS -> File(paths.dev, "ttyGS" + number("port_num"))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
                 DeviceKind.WEBCAM -> File(paths.dev, videoNode())
                 DeviceKind.SOUND_CARD -> File(paths.dev, "snd/pcmC${soundCard()}D0c")
                 else -> null
             } ?: continue
             waitFor(node)
-            if (kind == DeviceKind.SERIAL) makeRaw(node)
+            if (kind == DeviceKind.SERIAL || kind == DeviceKind.GPS) makeRaw(node)
             leaveAnswers(kind, node)
             nodes[kind] = node
         }
@@ -477,6 +485,10 @@ class GadgetController(
             DeviceKind.MIDI -> "midi.midi"
             DeviceKind.WEBCAM -> "uvc.camera"
             DeviceKind.SECURITY_KEY -> "hid.key"
+            DeviceKind.PEN -> "hid.pen"
+            DeviceKind.WHEEL -> "hid.wheel"
+            DeviceKind.DIAL -> "hid.dial"
+            DeviceKind.GPS -> "acm.gps"
             else -> throw PlugException(PlugError.BAD_REQUEST, kind.name)
         }
 
@@ -493,6 +505,10 @@ class GadgetController(
             DeviceKind.WEBCAM -> "Camera"
             DeviceKind.SOUND_CARD -> "Sound"
             DeviceKind.SECURITY_KEY -> "Key"
+            DeviceKind.PEN -> "Pen"
+            DeviceKind.WHEEL -> "Wheel"
+            DeviceKind.DIAL -> "Dial"
+            DeviceKind.GPS -> "GPS"
             else -> kind.name
         }
 
@@ -502,11 +518,14 @@ class GadgetController(
             if (it == DeviceKind.SOUND_CARD) DeviceKind.pluggable.indexOf(DeviceKind.MIDI) * 2 - 1 else DeviceKind.pluggable.indexOf(it) * 2
         }
 
+        private fun number(kinds: Set<DeviceKind>) = 1 + kinds.sumOf { 1 shl DeviceKind.pluggable.indexOf(it) }
+
+        /** Never the same for two combinations. */
+        fun serial(kinds: Set<DeviceKind>) = number(kinds).let { if (it <= 9999) "PLUGAS%04X".format(revision(kinds)) else "PLUGAS-%X".format(it) }
+
         /** Stable for one combination and at most four decimal digits, as the field is BCD. */
         fun revision(kinds: Set<DeviceKind>): Int {
-            var bits = 0
-            for (k in kinds) bits = bits or (1 shl DeviceKind.pluggable.indexOf(k))
-            val n = 1 + bits
+            val n = (number(kinds) - 1) % 9999 + 1
             return ((n / 1000 % 10) shl 12) or ((n / 100 % 10) shl 8) or ((n / 10 % 10) shl 4) or (n % 10)
         }
     }

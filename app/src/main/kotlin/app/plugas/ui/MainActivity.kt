@@ -218,8 +218,11 @@ class MainActivity : Activity() {
         paint(next.kit.color)
     }
 
+    private var turned: Boolean? = null
+
     /** Holds the screen sideways, or upright, or as the phone is held. */
     fun turn(wide: Boolean?) {
+        turned = wide
         requestedOrientation = when (wide) {
             true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             false -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -310,6 +313,11 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(now: Configuration) {
         super.onConfigurationChanged(now)
         screen?.onResize()
+    }
+
+    /** Keeps the picture the way it stands now, while the phone itself is the control. */
+    fun still(on: Boolean) {
+        if (on) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED else turn(turned)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -674,6 +682,22 @@ class Store(private val prefs: SharedPreferences) {
     var scanEnter by flag("scan-enter", true)
     var webcamFront by flag("webcam-front")
     var touchWide by flag("touch-wide", true)
+
+    var askedPlace by flag("asked-place")
+    var penWide by flag("pen-wide", true)
+
+    /** How hard a finger presses on the drawing tablet, in hundredths. */
+    var penForce: Int
+        get() = prefs.getInt("pen-force", 50)
+        set(v) = prefs.edit().putInt("pen-force", v).apply()
+
+    /** At how many degrees the steering wheel is turned all the way. */
+    var wheelFull: Int
+        get() = prefs.getInt("wheel-full", 90)
+        set(v) = prefs.edit().putInt("wheel-full", v).apply()
+    var dialUse: String
+        get() = prefs.getString("dial-use", "").orEmpty()
+        set(v) = prefs.edit().putString("dial-use", v).apply()
 
     /** What the tag gave away last. It never goes into the report. */
     var tagCard by flag("tag-card")

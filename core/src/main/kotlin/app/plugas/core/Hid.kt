@@ -84,6 +84,72 @@ object HidDescriptors {
 
     val GAMEPAD = gamepad(0)
 
+    const val PEN_REPORT_LENGTH = 10
+    const val PEN_ID = 1
+    const val PEN_KEYS_ID = 2
+    const val PEN_MAX = 32767
+    const val PEN_FORCE = 4095
+
+    /**
+     * A drawing tablet: where the pen is, how hard it presses, how far it leans, its button and its other
+     * end. The number for "Digitizer" and not that for "Pen" says that nothing is shown under the pen, so that
+     * the computer spreads it over its own screen. The size is that of a common phone held sideways.
+     *
+     * The keyboard beside it is for keys like "undo", which such tablets have too. It is needed for another
+     * reason as well: Linux before 5.18, and Android with it, takes nothing from a device that is a
+     * "Digitizer" and nothing else (seen in the lab with 5.15).
+     */
+    val PEN = bytes(
+        0x05, 0x0D, 0x09, 0x01, 0xA1, 0x01, 0x85, PEN_ID, // Digitizer, Application
+        0x09, 0x20, 0xA1, 0x00, //   Stylus, Physical
+        0x09, 0x42, 0x09, 0x44, 0x09, 0x45, 0x09, 0x3C, // tip, button, eraser, turned round
+        0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x04, 0x81, 0x02,
+        0x95, 0x01, 0x81, 0x03,
+        0x09, 0x32, 0x81, 0x02, // near
+        0x95, 0x02, 0x81, 0x03,
+        0x05, 0x01, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x01, 0x55, 0x0E, 0x65, 0x11, // in hundredths of a centimetre
+        0x35, 0x00, 0x46, 0x78, 0x05, 0x09, 0x30, 0x81, 0x02, // X over 14 cm
+        0x46, 0x08, 0x03, 0x09, 0x31, 0x81, 0x02, // Y over 7.8 cm
+        0x05, 0x0D, 0x55, 0x00, 0x65, 0x00, 0x45, 0x00, 0x26, 0xFF, 0x0F, 0x09, 0x30, 0x81, 0x02, // force
+        0x15, 0xA6, 0x25, 0x5A, 0x35, 0xA6, 0x45, 0x5A, 0x65, 0x14, 0x75, 0x08, 0x95, 0x02, 0x09, 0x3D, 0x09, 0x3E, 0x81, 0x02, // lean, in degrees
+        0xC0, 0xC0,
+    ) + keyboard(PEN_KEYS_ID)
+
+    const val WHEEL_REPORT_LENGTH = 6
+    const val WHEEL_MAX = 32767
+
+    /** A steering wheel with two pedals, twelve buttons and a hat switch. */
+    val WHEEL = bytes(
+        0x05, 0x01, 0x09, 0x04, 0xA1, 0x01, // Joystick, Application
+        0x05, 0x02, 0x09, 0xC8, 0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, // steering
+        0x09, 0xC4, 0x09, 0xC5, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x02, 0x81, 0x02, // accelerator, brake
+        0x05, 0x09, 0x19, 0x01, 0x29, 0x0C, 0x25, 0x01, 0x75, 0x01, 0x95, 0x0C, 0x81, 0x02,
+        0x05, 0x01, 0x09, 0x39, 0x15, 0x01, 0x25, 0x08, 0x35, 0x00, 0x46, 0x3B, 0x01, 0x65, 0x14,
+        0x75, 0x04, 0x95, 0x01, 0x81, 0x42, // hat, null state 0
+        0xC0,
+    )
+
+    const val DIAL_ID = 3
+
+    /** One full turn of the knob, in tenths of a degree. */
+    const val DIAL_TURN = 3600
+
+    /**
+     * A knob to turn and press. Its own language is the one that Windows wants for its menu of the same
+     * name. Linux understands it too, but no desktop does anything with it. So it is a mouse wheel and
+     * volume keys as well, which work everywhere.
+     */
+    val DIAL = POINTER + bytes(
+        0x05, 0x01, 0x09, 0x0E, 0xA1, 0x01, // System Multi-Axis Controller, Application
+        0x85, DIAL_ID,
+        0x05, 0x0D, 0x09, 0x21, 0xA1, 0x02, //   Puck, Logical
+        0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0xA1, 0x00,
+        0x05, 0x09, 0x09, 0x01, 0x81, 0x02, // pressed
+        0x05, 0x01, 0x09, 0x37, 0x75, 0x0F, 0x55, 0x0F, 0x65, 0x14, // turned, in tenths of a degree
+        0x36, 0xF0, 0xF1, 0x46, 0x10, 0x0E, 0x16, 0xF0, 0xF1, 0x26, 0x10, 0x0E, 0x81, 0x06,
+        0xC0, 0xC0, 0xC0,
+    )
+
     const val TOUCH_ID = 1
     const val TOUCH_ID_LIMIT = 2
     const val TOUCH_FINGERS = 5
@@ -127,6 +193,9 @@ object HidDescriptors {
         DeviceKind.GAMEPAD -> mapOf(0 to ByteArray(GAMEPAD_REPORT_LENGTH))
         DeviceKind.TOUCHSCREEN -> mapOf(0 to ByteArray(1), TOUCH_ID to TouchState.RELEASE, TOUCH_ID_LIMIT to bytes(TOUCH_ID_LIMIT, TOUCH_FINGERS))
         DeviceKind.SECURITY_KEY -> mapOf(0 to ByteArray(64))
+        DeviceKind.PEN -> mapOf(0 to ByteArray(1), PEN_ID to PenReport.AWAY, PEN_KEYS_ID to PenReport.NO_KEY)
+        DeviceKind.WHEEL -> mapOf(0 to WheelState().report())
+        DeviceKind.DIAL -> answers(DeviceKind.MOUSE) + (DIAL_ID to DialReport.RELEASE)
         else -> emptyMap()
     }
 }
@@ -382,6 +451,78 @@ class TouchState {
             r[r.size - 1] = HidDescriptors.TOUCH_FINGERS.toByte()
         }
     }
+}
+
+/** What a drawing tablet says. Places run from 0 to [HidDescriptors.PEN_MAX], force from 0 to 1, leaning in degrees. */
+object PenReport {
+    const val BUTTON = 0x02
+    private const val TIP = 0x01
+    private const val ERASER = 0x04
+    private const val TURNED = 0x08
+    private const val NEAR = 0x20
+
+    /** The pen is out of reach. Nothing is held down any more. */
+    val AWAY = ByteArray(HidDescriptors.PEN_REPORT_LENGTH).apply { this[0] = HidDescriptors.PEN_ID.toByte() }
+
+    /** A key of the keyboard beside it. */
+    fun key(modifiers: Int, usage: Int) = byteArrayOf(HidDescriptors.PEN_KEYS_ID.toByte()) + KeyboardReport.press(modifiers, usage)
+    val NO_KEY = byteArrayOf(HidDescriptors.PEN_KEYS_ID.toByte()) + KeyboardReport.RELEASE
+
+    /** [force] of 0 is a pen that floats above. Whatever touches presses at least a little, or drawing programs see nothing. */
+    fun of(x: Int, y: Int, force: Float, touching: Boolean, button: Boolean = false, eraser: Boolean = false, leanX: Int = 0, leanY: Int = 0): ByteArray {
+        val r = ByteArray(HidDescriptors.PEN_REPORT_LENGTH)
+        var flags = NEAR
+        if (touching) flags = flags or if (eraser) ERASER else TIP
+        if (eraser) flags = flags or TURNED
+        if (button) flags = flags or BUTTON
+        r[0] = HidDescriptors.PEN_ID.toByte()
+        r[1] = flags.toByte()
+        put(r, 2, x.coerceIn(0, HidDescriptors.PEN_MAX))
+        put(r, 4, y.coerceIn(0, HidDescriptors.PEN_MAX))
+        val pressed = if (force.isNaN()) 0 else (force.coerceIn(0f, 1f) * HidDescriptors.PEN_FORCE).toInt()
+        put(r, 6, if (touching) pressed.coerceAtLeast(1) else 0)
+        r[8] = leanX.coerceIn(-90, 90).toByte()
+        r[9] = leanY.coerceIn(-90, 90).toByte()
+        return r
+    }
+
+    /**
+     * Android tells how far a pen leans and to which side, the computer wants it along both edges.
+     * [tilt] is 0 upright and half a turn's half lying flat, [turn] is 0 with the tip pointing up the screen.
+     */
+    fun lean(tilt: Float, turn: Float): Pair<Int, Int> {
+        fun degrees(part: Double) = Math.toDegrees(Math.atan(Math.tan(tilt.toDouble().coerceIn(0.0, 1.55)) * part)).let { Math.round(it).toInt() }
+        // The tip points up, so the other end leans down the screen, towards the user.
+        return degrees(-Math.sin(turn.toDouble())) to degrees(Math.cos(turn.toDouble()))
+    }
+
+    private fun put(r: ByteArray, at: Int, v: Int) {
+        r[at] = v.toByte()
+        r[at + 1] = (v shr 8).toByte()
+    }
+}
+
+/** A steering wheel: [turn] from -1 far left to 1 far right, pedals from 0 to 1. */
+data class WheelState(val turn: Float = 0f, val gas: Float = 0f, val brake: Float = 0f, val buttons: Int = 0, val hat: Int = 0) {
+    fun report(): ByteArray {
+        val t = (part(turn, -1f) * HidDescriptors.WHEEL_MAX).toInt()
+        return byteArrayOf(
+            t.toByte(), (t shr 8).toByte(), (part(gas, 0f) * 255).toInt().toByte(), (part(brake, 0f) * 255).toInt().toByte(),
+            buttons.toByte(), (buttons shr 8 and 0x0F or (hat and 0x0F shl 4)).toByte(),
+        )
+    }
+
+    private fun part(v: Float, least: Float) = if (v.isNaN()) 0f else v.coerceIn(least, 1f)
+}
+
+object DialReport {
+    /** [by] in tenths of a degree, to the right if positive. */
+    fun of(pressed: Boolean, by: Int): ByteArray {
+        val v = by.coerceIn(-HidDescriptors.DIAL_TURN, HidDescriptors.DIAL_TURN) shl 1 or if (pressed) 1 else 0
+        return byteArrayOf(HidDescriptors.DIAL_ID.toByte(), v.toByte(), (v shr 8).toByte())
+    }
+
+    val RELEASE = of(false, 0)
 }
 
 object Midi {

@@ -96,6 +96,10 @@ class HoldButton(context: Context, kit: Kit, label: String, main: Boolean, priva
         text = label
         gravity = Gravity.CENTER
         textSize = 17f
+        maxLines = 1
+        setPadding(kit.dp(6), 0, kit.dp(6), 0)
+        // Large letters on a small phone rather get smaller than cut off.
+        setAutoSizeTextTypeUniformWithConfiguration(10, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         typeface = Typeface.create(Typeface.DEFAULT, 700, false)
         setTextColor(if (main) kit.color.onAccent else kit.color.onSoft)
         background = kit.shape(if (main) kit.color.accent else kit.color.soft)
@@ -345,6 +349,14 @@ class GamepadView(context: Context, private val kit: Kit, private val send: (Byt
         grabs.clear()
         for (s in stickValue) s.fill(0f)
         publish(GamepadState())
+    }
+
+    /** The phone itself is the right stick, unless a finger holds that. */
+    fun lean(x: Float, y: Float) {
+        if (1 in grabs.values) return
+        stickValue[1][0] = x
+        stickValue[1][1] = y
+        publish(state.copy(z = axis(1, 0), rz = axis(1, 1)))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

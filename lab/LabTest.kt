@@ -42,7 +42,7 @@ object LabTest : HelperClient.Listener {
 
     lateinit var process: Process
     fun start(away: Int = 600, programs: String = System.getProperty("lab.programs"), symbols: String = "/proc/kallsyms", classes: String = "/sys/class"): HelperClient {
-        process = ProcessBuilder("java", "-Dlab.away=$away", "-Dlab.symbols=$symbols", "-Dlab.classes=$classes", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"),
+        process = ProcessBuilder("java", "-Dlab.away=$away", "-Dlab.symbols=$symbols", "-Dlab.classes=$classes", "-Xshare:auto", "-XX:-TieredCompilation", "-cp", System.getProperty("java.class.path"),
             "app.plugas.lab.LabMainKt", state.path, media.path, programs).start()
         return HelperClient(process, this).also {
             it.connect(90); client = it
@@ -129,6 +129,7 @@ object LabTest : HelperClient.Listener {
         if (System.getProperty("lab.part") == "room") return RoomLab.run(before)
         if (System.getProperty("lab.part") == "protection") { ProtectionLab.run(before); return end() }
         if (System.getProperty("lab.part") == "key") { KeyLab.run(before); return end() }
+        if (System.getProperty("lab.part") == "input") { InputLab.run(before); return end() }
         if (System.getProperty("lab.part") == "ask") { AskLab.run(before); return end() }
         WirelessLab.run()
         if (System.getProperty("lab.part") == "wireless") return end()

@@ -203,7 +203,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
         wireless -> when (Engine.linkState) {
             LinkState.CONNECTED -> Texts.connected(Engine.hostName)
             LinkState.NEGOTIATING -> Texts.BT_CALLING
-            else -> Texts.BT_WAITING
+            else -> if (Engine.lowEnergy) Texts.LOW_WAITING else Texts.BT_WAITING
         }
         else -> when (Engine.linkState) {
             LinkState.CONNECTED -> Texts.STATE_READY
@@ -311,7 +311,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private companion object {
         /** Nothing is held down in these, and they go on while a question is open. */
-        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SOUND_CARD, DeviceKind.SECURITY_KEY, DeviceKind.NFC_TAG)
+        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SOUND_CARD, DeviceKind.SECURITY_KEY, DeviceKind.NFC_TAG, DeviceKind.GPS)
         const val BAR_MS = 4000L
     }
 }

@@ -20,7 +20,7 @@ object WirelessHid {
     const val CONSUMER_ID = 3
     const val GAMEPAD_ID = 4
 
-    val kinds: Set<DeviceKind> = setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.SCANNER)
+    val kinds: Set<DeviceKind> = setOf(DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.SCANNER, DeviceKind.DIAL)
 
     val DESCRIPTOR: ByteArray = HidDescriptors.keyboard(KEYBOARD_ID) +
         HidDescriptors.pointer(MOUSE_ID, CONSUMER_ID) +
@@ -30,7 +30,8 @@ object WirelessHid {
     fun report(kind: DeviceKind, data: ByteArray): NumberedReport? = when (kind) {
         DeviceKind.KEYBOARD, DeviceKind.SCANNER -> NumberedReport(kind, KEYBOARD_ID, data)
         DeviceKind.GAMEPAD -> NumberedReport(kind, GAMEPAD_ID, data)
-        DeviceKind.MOUSE -> when (data.firstOrNull()?.toInt()) {
+        // The knob is a mouse wheel and volume keys there. Its own language is not in the descriptor, which can't change any more.
+        DeviceKind.MOUSE, DeviceKind.DIAL -> when (data.firstOrNull()?.toInt()) {
             HidDescriptors.POINTER_ID_MOUSE -> NumberedReport(kind, MOUSE_ID, data.copyOfRange(1, data.size))
             HidDescriptors.POINTER_ID_CONSUMER -> NumberedReport(kind, CONSUMER_ID, data.copyOfRange(1, data.size))
             else -> null
@@ -52,7 +53,7 @@ object WirelessHid {
     fun released(kinds: Set<DeviceKind>): List<NumberedReport> = kinds.flatMap { kind ->
         when (kind) {
             DeviceKind.KEYBOARD, DeviceKind.SCANNER -> listOf(KeyboardReport.RELEASE)
-            DeviceKind.MOUSE -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
+            DeviceKind.MOUSE, DeviceKind.DIAL -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
             DeviceKind.GAMEPAD -> listOf(GamepadState().report())
             else -> emptyList()
         }.mapNotNull { report(kind, it) }

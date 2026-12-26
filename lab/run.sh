@@ -10,6 +10,7 @@
 #        LAB_PART=key lab/run.sh ...                        Only the security key. Needs fido2-tools, openssh-client and the Python package fido2.
 #                                                           With LAB_BROWSER=<firefox, the program itself> a website uses it too.
 #        LAB_PART=ask lab/run.sh ...                        Only a computer that asks for reports, and a cable that goes meanwhile.
+#        LAB_PART=input lab/run.sh ...                      The drawing tablet, the wheel, the knob and the receiver. Needs the Python package pynmea2.
 #        LAB_PART=protection lab/run.sh ...                 Only what docs/PROTECTION.md lists.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab

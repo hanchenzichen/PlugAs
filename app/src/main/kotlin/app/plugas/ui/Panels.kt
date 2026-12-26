@@ -49,6 +49,10 @@ abstract class Panel(val host: MainActivity, val kit: Kit) {
             DeviceKind.TOUCHSCREEN -> TouchPanel(host, kit)
             DeviceKind.GAMEPAD -> GamepadPanel(host, kit)
             DeviceKind.SCANNER -> ScannerPanel(host, kit)
+            DeviceKind.PEN -> PenPanel(host, kit)
+            DeviceKind.WHEEL -> WheelPanel(host, kit)
+            DeviceKind.DIAL -> DialPanel(host, kit)
+            DeviceKind.GPS -> GpsPanel(host, kit)
             DeviceKind.DISK, DeviceKind.CDROM -> DiskPanel(host, kit, kind)
             DeviceKind.SERIAL -> SerialPanel(host, kit)
             DeviceKind.MIDI -> MidiPanel(host, kit)
@@ -484,8 +488,46 @@ class TouchPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
 
 class GamepadPanel(host: MainActivity, kit: Kit) : Panel(host, kit) {
     private val pad = GamepadView(host, kit) { Engine.send(DeviceKind.GAMEPAD, it) }
-    override val view: View get() = pad
-    override fun release() = pad.release()
+    private val motion: Motion = Motion(host, aim = true) { aim() }
+    override val view = FrameLayout(host)
+
+    init {
+        showTools()
+    }
+
+    /** In the two corners below, where nothing else is. */
+    private fun showTools(): Unit = with(kit) {
+        view.removeAllViews()
+        view.addView(pad)
+        if (!motion.possible) return
+        fun corner(v: View, side: Int) = view.addView(v, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or side).apply { setMargins(dp(12), 0, dp(12), dp(8)) })
+        corner(iconButton(R.drawable.ic_tilt, Texts.PAD_TILT, if (motion.on) color.onAccent else color.text, if (motion.on) color.accent else color.soft) { turn(!motion.on) }.apply { isSelected = motion.on }, Gravity.START)
+        if (motion.on) corner(iconButton(R.drawable.ic_recenter, Texts.WHEEL_CENTER, fill = color.soft) { motion.center() }, Gravity.END)
+    }
+
+    private fun turn(on: Boolean) {
+        if (on) motion.start() else motion.stop()
+        if (!motion.on) pad.lean(0f, 0f)
+        // Aiming must not turn the picture.
+        host.still(motion.on)
+        showTools()
+        if (motion.on && host.store.stillNew("tilt-pad")) host.message(Texts.PAD_TILT, Texts.PAD_TILT_BODY)
+    }
+
+    private fun aim() {
+        val (x, y) = motion.aiming.stick(FULL, motion.quarter)
+        pad.lean(x, y)
+    }
+
+    override fun release() {
+        if (motion.on) turn(false)
+        pad.release()
+    }
+
+    private companion object {
+        /** Degrees until the stick is all the way out. */
+        const val FULL = 25f
+    }
 }
 
 class DiskPanel(host: MainActivity, kit: Kit, kind: DeviceKind) : Panel(host, kit) {

@@ -162,6 +162,7 @@ object Texts {
         Radio.NONE -> say("这台设备没有蓝牙", "This device has no Bluetooth")
         Radio.OFF -> say("蓝牙键鼠：蓝牙没开，打开后才能检查", "Bluetooth keyboard: Bluetooth is off, so there is no telling")
         Radio.CLOSED -> say("蓝牙键鼠：厂商没有开放", "Bluetooth keyboard: left out by the maker")
+        Radio.LOW -> say("蓝牙键鼠：厂商没有开放，可以用低功耗蓝牙代替", "Bluetooth keyboard: left out by the maker, Bluetooth Low Energy can stand in")
         Radio.OPEN -> when (tried) {
             true -> say("蓝牙键鼠：能用，不用 root", "Bluetooth keyboard: works, without root")
             false -> say("蓝牙键鼠：上次系统没让用", "Bluetooth keyboard: refused last time")
@@ -184,6 +185,16 @@ object Texts {
     val HOST_HELP_BODY get() = say(
         "手机只能被找到 2 分钟，过了再点一次按钮。两边数字一样，再点配对。\n\n以前配过对、却当不了键盘：两边都删掉配对，回这里重配。",
         "Others can find the phone for 2 minutes, then tap the button again. Agree to pair only if both show the same number.\n\nPaired before, but it isn't a keyboard there: remove the pairing on both sides and pair again from here.",
+    )
+    val LOW_WAITING get() = say("等对方来连", "Waiting for the other device")
+    val LOW_TITLE get() = say("在对方那里添加", "Add it over there")
+    fun lowSteps(phone: String) = say(
+        "1. 在对方的蓝牙设置里添加新设备\n2. 点“${phone.ifEmpty { "这部手机" }}”\n3. 两边都点配对",
+        "1. Add a new device in its Bluetooth settings\n2. Pick “${phone.ifEmpty { "this phone" }}”\n3. Agree to pair on both",
+    )
+    val LOW_NOTE get() = say(
+        "这台手机不让 App 当普通的蓝牙键盘，所以改用低功耗蓝牙。以前配过对的，也要在对方那里删掉再重新添加。这种方式还没在真手机上试过。",
+        "This phone lets no app be an ordinary Bluetooth keyboard, so this is Bluetooth Low Energy. If it was paired before, remove it over there and add it again. Not tried on a real phone yet.",
     )
     val HOST_FIND_ME get() = say("让对方找到我", "Let others find me")
     fun host(type: Host.Type) = when (type) {
@@ -372,6 +383,42 @@ object Texts {
 
     // Touch screen
     val TOUCH_HINT get() = say("点哪里，电脑就点哪里", "Tap here, it taps there")
+    val PEN_HINT get() = say("在这里画", "Draw here")
+    val PEN_FLOAT get() = say("悬停", "Hover")
+    val PEN_BUTTON get() = say("侧键", "Button")
+    val PEN_ERASER get() = say("橡皮", "Eraser")
+    val PEN_SHAPE get() = say("保持 16:9", "Keep 16:9")
+    val PEN_FORCE get() = say("手指的力度", "How hard a finger presses")
+    val PEN_FORCE_BODY get() = say("手机量不出手指用了多大力，所以按固定的力度算。手写笔用它自己的压感。", "Phones can't feel how hard a finger presses, so it always presses this hard. A pen uses its own pressure.")
+    val WHEEL_GAS get() = say("油门", "Gas")
+    val WHEEL_BRAKE get() = say("刹车", "Brake")
+    val WHEEL_UP get() = say("升挡", "Gear +")
+    val WHEEL_DOWN get() = say("降挡", "Gear −")
+    val WHEEL_HAND get() = say("手刹", "Handbrake")
+    val WHEEL_TILT get() = say("转手机来转向", "Steer with the phone")
+    val WHEEL_TILT_BODY get() = say("像握方向盘那样竖着拿，左右转。换个姿势后点“回正”。", "Hold the phone up like a wheel and turn it. Tap “$WHEEL_CENTER” after changing how you sit.")
+    val WHEEL_CENTER get() = say("回正", "Centre")
+    val WHEEL_FULL get() = say("转多少算打满", "Full lock at")
+    val WHEEL_FULL_BODY get() = say("角度越小越灵敏。", "The smaller, the quicker.")
+    val PAD_TILT get() = say("体感瞄准", "Aim with the phone")
+    val PAD_TILT_BODY get() = say("转动手机就是推右摇杆。换个姿势后点右下角的“回正”。", "Moving the phone moves the right stick. Tap “$WHEEL_CENTER” in the lower right corner after changing how you sit.")
+    val DIAL_VOLUME get() = say("音量", "Volume")
+    val DIAL_SCROLL get() = say("滚动", "Scroll")
+    val DIAL_WINDOWS get() = say("转盘菜单", "Wheel menu")
+    val DIAL_VOLUME_NOTE get() = say("按中间静音", "Press the middle to mute")
+    val DIAL_SCROLL_NOTE get() = say("按中间是鼠标中键", "The middle is the middle mouse button")
+    val DIAL_WINDOWS_NOTE get() = say("按住中间打开 Windows 的转盘菜单，只有 Windows 10 以上认，未测", "Hold the middle for the wheel menu of Windows. Windows 10 and newer only, not tried")
+    val GPS_ASK get() = say("需要位置权限", "Needs your location")
+    val GPS_ASK_BODY get() = say("位置只通过这根线告诉这台电脑，离开这个页面就停。", "It goes through this cable to this computer only, and stops when you leave this page.")
+    val GPS_ROUGH get() = say("需要精确位置", "Needs the precise location")
+    val GPS_ROUGH_BODY get() = say("现在只允许了大概位置，卫星定位用不了。", "Only the approximate location is allowed, and the satellites need the precise one.")
+    val GPS_ALLOW get() = say("去允许", "Allow")
+    val GPS_OFF get() = say("手机的定位关着", "Location is off on this phone")
+    val GPS_NONE get() = say("这台手机没有卫星定位", "This phone has no satellite receiver")
+    val GPS_SEARCHING get() = say("正在找卫星", "Looking for satellites")
+    val GPS_NOTE get() = say("电脑上多出一个串口，在地图软件里选它。Windows 自带的地图认不认，没试过。", "The computer gets a serial port. Pick it in your map software. The maps that come with Windows were not tried.")
+    fun gpsSearching(n: Int) = if (n > 0) say("已经用上 $n 颗", "$n in use so far") else say("到窗边或室外会快很多", "Much quicker at a window or outside")
+    fun gpsFound(metres: Int?, n: Int) = listOfNotNull(metres?.let { say("误差约 $it 米", "within $it m") }, if (n > 0) say("$n 颗卫星", "$n satellites") else null).joinToString(say("，", ", "))
     val TOUCH_NOTE get() = say("Windows 可能只认一指，未测", "Windows may see one finger only, not tried")
     val TOUCH_SHAPE get() = say("比例", "Shape")
     val TOUCH_FILL get() = say("铺满", "Fill")
@@ -587,13 +634,13 @@ object Texts {
     val ABOUT_STEPS get() = listOf(
         say("用数据线把手机连到电脑，线要能传数据，不能只会充电。", "Connect the phone to the computer with a cable that carries data, not only power."),
         say("在首页选一样，点“插上”。第一次会先试 30 秒，好用就点“$TRIAL_KEEP”。", "Pick something on the start screen and plug it in. The first time is a 30-second trial: tap “$TRIAL_KEEP” if it works."),
-        say("键盘、鼠标、手柄和扫码枪也能走蓝牙：选“$WAY_BLUETOOTH”，再挑要连的设备。", "Keyboard, mouse, gamepad and scanner also work over Bluetooth: pick “$WAY_BLUETOOTH”, then the device."),
+        say("键盘、鼠标、手柄、扫码枪和旋钮也能走蓝牙：选“$WAY_BLUETOOTH”，再挑要连的设备。", "Keyboard, mouse, gamepad, scanner and knob also work over Bluetooth: pick “$WAY_BLUETOOTH”, then the device."),
         say("用完点“$UNPLUG”，手机就回到平常的样子。", "Tap “$UNPLUG” when you're done, and the phone is just a phone again."),
     )
     val ABOUT_SAFE get() = say("放心用", "Good to know")
     val ABOUT_SAFE_BODY get() = say(
-        "没有联网权限，不会自己往外发任何东西；副屏会用到本机无线直连，不连互联网；蓝牙不搜索周围，配对要两边都同意。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
-        "No internet permission, so nothing is sent by itself. The second screen uses this phone's direct Wi-Fi, not the internet. Bluetooth never searches around you, and both sides agree to pair. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
+        "没有联网权限，不会自己往外发任何东西；副屏会用到本机无线直连，不连互联网；蓝牙不搜索周围，配对要两边都同意；位置只在当 GPS 接收器时才问，只告诉线那头的电脑。没有广告，也不要账号。手机自己的 USB 设置只断开、不改动。",
+        "No internet permission, so nothing is sent by itself. The second screen uses this phone's direct Wi-Fi, not the internet. Bluetooth never searches around you, and both sides agree to pair. Your location is asked for only as a GPS receiver, and only the computer at the cable gets it. No ads and no account. The phone's own USB set-up is disconnected, never changed.",
     )
     val ABOUT_LINKS get() = say("联系和参与", "Contact")
     val LINK_REPO get() = say("GitHub 仓库", "GitHub repository")
@@ -618,6 +665,10 @@ object Texts {
         DeviceKind.GAMEPAD -> say("手柄", "Gamepad")
         DeviceKind.TOUCHSCREEN -> say("触摸屏", "Touch")
         DeviceKind.SCANNER -> say("扫码枪", "Scanner")
+        DeviceKind.PEN -> say("手写板", "Drawing tablet")
+        DeviceKind.WHEEL -> say("方向盘", "Wheel")
+        DeviceKind.DIAL -> say("旋钮", "Knob")
+        DeviceKind.GPS -> say("GPS 接收器", "GPS receiver")
         DeviceKind.DISK -> say("U 盘", "USB drive")
         DeviceKind.CDROM -> say("光驱", "CD drive")
         DeviceKind.SERIAL -> say("串口", "Serial port")
@@ -636,6 +687,10 @@ object Texts {
     fun describe(k: DeviceKind) = when (k) {
         DeviceKind.TOUCHSCREEN -> say("点哪里，电脑就点哪里", "Tap here, it taps there")
         DeviceKind.SCANNER -> say("扫码直接打进电脑", "Codes go to the computer")
+        DeviceKind.PEN -> say("手写笔有压感，手指也能画", "Pens with pressure, fingers too")
+        DeviceKind.WHEEL -> say("转手机就是打方向", "Turn the phone to steer")
+        DeviceKind.DIAL -> say("转一转，调音量或滚动", "Turn it for volume or scrolling")
+        DeviceKind.GPS -> say("把手机的位置给电脑的地图软件", "The phone's position for maps on the computer")
         DeviceKind.DISK -> say("用手机里的镜像", "From an image on the phone")
         DeviceKind.CDROM -> say("放 ISO，装系统", "An ISO, to install systems")
         DeviceKind.SCREEN -> say("走 Wi-Fi，电脑按 Win+K", "Over Wi-Fi, Win+K on the computer")

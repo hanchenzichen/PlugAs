@@ -8,6 +8,9 @@ object LetGo {
         DeviceKind.MOUSE -> listOf(MouseReport.of(0), ConsumerKey.RELEASE)
         DeviceKind.GAMEPAD -> listOf(GamepadState().report())
         DeviceKind.TOUCHSCREEN -> listOf(TouchState.RELEASE)
+        DeviceKind.PEN -> listOf(PenReport.AWAY, PenReport.NO_KEY)
+        DeviceKind.WHEEL -> listOf(WheelState().report())
+        DeviceKind.DIAL -> listOf(DialReport.RELEASE, MouseReport.of(0), ConsumerKey.RELEASE)
         DeviceKind.MIDI -> listOf(Midi.ALL_NOTES_OFF)
         else -> emptyList()
     }

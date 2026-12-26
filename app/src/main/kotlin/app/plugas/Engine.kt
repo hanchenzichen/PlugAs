@@ -213,7 +213,7 @@ object Engine : ScreenLink.Events {
                 throw if (e.code == PlugError.BLUETOOTH_REFUSED) explained(e) else e
             }
         }) { ok ->
-            if (by == Way.BLUETOOTH && ok != null) radio = Radio.OPEN
+            if (by == Way.BLUETOOTH && ok != null) radio = if (bluetooth.isLow) Radio.LOW else Radio.OPEN
             if (ok != null) {
                 current = request
                 phase = Phase.PLUGGED
@@ -269,6 +269,9 @@ object Engine : ScreenLink.Events {
     /** The name of the Bluetooth device at the other end. */
     val hostName: String get() = bluetooth.hostName
     val hostAddress: String get() = bluetooth.hostAddress
+
+    /** The other end has to look for the phone and pair anew, because this phone is no ordinary Bluetooth keyboard. */
+    val lowEnergy: Boolean get() = bluetooth.isLow
 
     fun hosts(): List<Host> = bluetooth.hosts()
 

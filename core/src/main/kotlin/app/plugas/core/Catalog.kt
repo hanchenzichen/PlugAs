@@ -38,6 +38,10 @@ enum class DeviceKind(
     /** For the computer this is a keyboard. It has a number of its own, so that both can be used at once. */
     SCANNER(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
 
+    PEN(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+    WHEEL(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+    DIAL(Category.CONTROL, Stage.BUILT_IN, listOf("hid"), 1, 1, 1),
+
     DISK(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
     CDROM(Category.STORAGE, Stage.BUILT_IN, listOf("mass_storage"), 1, 1, 1),
 
@@ -53,6 +57,9 @@ enum class DeviceKind(
     MIDI(Category.MUSIC, Stage.BUILT_IN, listOf("midi", "midi2"), 1, 1, 2),
 
     SERIAL(Category.DEVELOP, Stage.BUILT_IN, listOf("acm"), 2, 1, 2),
+
+    /** For the computer this is a serial port on which a receiver talks. */
+    GPS(Category.DEVELOP, Stage.BUILT_IN, listOf("acm"), 2, 1, 2),
     NETWORK(Category.DEVELOP, Stage.SYSTEM, listOf("ncm", "rndis", "gsi", "ecm", "eem"), 2, 1, 2),
     PRINTER(Category.DEVELOP, Stage.PLANNED, listOf("printer"), 1, 1, 1),
 
@@ -69,7 +76,7 @@ enum class DeviceKind(
          * in this list is part of the number by which Windows remembers a combination.
          */
         val pluggable: List<DeviceKind> =
-            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY)
+            listOf(KEYBOARD, MOUSE, GAMEPAD, DISK, CDROM, SERIAL, MIDI, TOUCHSCREEN, SCANNER, WEBCAM, SOUND_CARD, SECURITY_KEY, PEN, WHEEL, DIAL, GPS)
 
         /** Function types the detector may test. Vendor and system ones are never touched. */
         val probeTypes: List<String> = values().flatMap { it.functions }.distinct() - "gsi"

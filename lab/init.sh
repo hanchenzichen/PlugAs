@@ -10,6 +10,6 @@ mount -t debugfs dbg /sys/kernel/debug
 # The computer and the phone of the camera test talk over the machine's own network.
 python3 -I -c 'import fcntl, socket, struct; fcntl.ioctl(socket.socket(), 0x8914, struct.pack("16sH22x", b"lo", 1))'
 classes=$(sed 's/.*labcp=\([^ :]*\).*/\1/' /proc/cmdline)
-java -Dlab.dir="$lab" -Dlab.browser="$(sed -n "s/.*labbrowser=\([^ ]*\).*/\1/p" /proc/cmdline)" -Dlab.programs="$classes/lib/x86_64" -Dlab.frames="$classes/frames" -Dlab.part="$(sed "s/.*labpart=\([a-z]*\).*/\1/" /proc/cmdline)" -Xshare:auto -XX:TieredStopAtLevel=1 -cp "$(sed 's/.*labcp=\([^ ]*\).*/\1/' /proc/cmdline)" app.plugas.lab.LabTest 2>&1
+java -Dlab.dir="$lab" -Dlab.browser="$(sed -n "s/.*labbrowser=\([^ ]*\).*/\1/p" /proc/cmdline)" -Dlab.programs="$classes/lib/x86_64" -Dlab.frames="$classes/frames" -Dlab.part="$(sed "s/.*labpart=\([a-z]*\).*/\1/" /proc/cmdline)" -Xshare:auto -XX:-TieredCompilation -cp "$(sed 's/.*labcp=\([^ ]*\).*/\1/' /proc/cmdline)" app.plugas.lab.LabTest 2>&1
 echo o > /proc/sysrq-trigger
 sleep 5

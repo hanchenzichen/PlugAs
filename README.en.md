@@ -32,14 +32,18 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **No loudspeaker or microphone:** the phone plays the computer's sound, and its microphone records for the computer, over the USB cable.
 - **A second step for signing in:** the phone is a security key. Read the address on the phone, give your fingerprint, and you are in, on websites or over SSH. By cable this takes root; where the other end has NFC, a touch does it without.
 - **Handing over a card or a link:** two phones touch and it is there. The other one needs no app, and yours no root.
+- **Drawing and signing:** the phone is a drawing tablet. A pen brings its pressure and lean, and a finger will do too. By cable.
+- **Racing games:** the phone is a steering wheel. Turn the phone to steer, with gas and brake on the screen. In other games the gamepad can aim by moving the phone.
+- **Volume and long pages:** the phone is a knob on your desk. Over Bluetooth it takes no root.
+- **A computer that doesn't know where it is:** the phone is a GPS receiver for map software.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
 
-- **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks. With NFC the phone can also be a tag with your card or a link, and a security key, by touch.
+- **A phone without root:** keyboard, mouse, gamepad, scanner and knob work over Bluetooth, and the app checks that. Where the maker left that part of Android out, Bluetooth Low Energy stands in. With NFC the phone can also be a tag with your card or a link, and a security key, by touch.
 - **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. NFC answers only after you tap Start and while the app is in sight; it gives away only the lines you wrote, and the app never reads anyone's card. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. NFC answers only after you tap Start and while the app is in sight; it gives away only the lines you wrote, and the app never reads anyone's card. It asks for your location only on the GPS receiver's page, tells it only to the computer at the cable, stops when you leave the page, and neither keeps it nor sends it anywhere else. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
 
 ## Getting started
 
@@ -50,7 +54,7 @@ For USB you need Android 9 or later, rooted with Magisk, KernelSU or APatch, and
 3. **Check:** connect the computer and tap “Self-check”. The phone becomes a mouse for a moment, lets go, and makes sure that its own USB comes back.
 4. **Use:** pick something and plug it in. The first time is a 30-second trial: your USB comes back by itself unless you tap “Keep it”.
 5. **As a second screen:** this takes Android 13 or later, root, and Wi-Fi in the computer. Tap Second screen under Media and follow the three steps on the phone.
-6. **Over Bluetooth:** pick the keyboard, mouse, gamepad or scanner, with Bluetooth chosen above them. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects.
+6. **Over Bluetooth:** pick the keyboard, mouse, gamepad, scanner or knob, with Bluetooth chosen above them. The first time, tap “Let others find me” and pick this phone in the other device's Bluetooth settings. After that, one tap on the name connects. If the phone allows no ordinary Bluetooth keyboard, it changes to Low Energy: then follow the three steps on the screen and add it from the other device.
 
 ### Before you use it as a security key
 
@@ -68,12 +72,16 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | Keyboard | Live typing, a full keyboard, shortcuts, 31 layouts | Yes | Passed | Untested |
 | Mouse | Touchpad gestures, a scroll lane, three buttons, media keys | Yes | Passed | Untested |
 | Touchscreen | Touch the computer's screen from the phone, up to five fingers | No | Passed | Untested |
-| Gamepad | Two sticks, D-pad, 12 buttons | Yes | Passed | Untested |
+| Gamepad | Two sticks, D-pad, 12 buttons; aim by moving the phone | Yes | Passed, the phone's motion sensors not tried | Untested |
+| Drawing tablet | Pressure, lean, pen button, eraser, hover, undo; without a pen, a finger with a force you choose | No | Passed; a real pen and drawing programs not tried | Untested |
+| Steering wheel | Turned with a finger or with the phone; gas, brake, gears, handbrake and 3 buttons; choose the angle for full lock | No | Passed, the phone's motion sensors not tried | Untested |
+| Knob | Volume, scrolling, or the wheel menu that Windows has | Yes, except the wheel menu | Passed; the menu of Windows not tried | Untested |
 | Scanner | QR codes, goods and parcel codes, through the camera | Yes | Typing passed; reading tested with drawn pictures only, the camera not at all | Untested |
 | USB drive | A new blank drive, or your own .img or .iso | No | Passed | Untested |
 | CD drive | An ISO of up to 2.2 GB; use larger ones as a USB drive | No | Passed | Untested |
 | MIDI | Multi-touch piano keys | No | Passed | Untested |
 | Serial port | Text both ways | No | Passed | Untested |
+| GPS receiver | Place, speed, course and height once a second (height needs Android 14) | No | Passed, read with an existing program; real satellites and map software not tried | Untested |
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
 | Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; a tap on the phone is a tap on the computer (off at first, not tried with Windows yet), and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
@@ -84,7 +92,7 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
 
-For Bluetooth, the virtual machine shows that a Linux computer understands what is sent: it finds the keyboard, mouse, media keys and gamepad. Android's own Bluetooth was only tried against a stand-in, so pairing and connecting still need a real phone. The touchscreen stays on the cable, because tests showed that Linux and Android would otherwise lose the mouse and the gamepad.
+For Bluetooth, the virtual machine shows that a Linux computer understands what is sent: it finds the keyboard, mouse, media keys and gamepad. Android's own Bluetooth was only tried against a stand-in, so pairing and connecting still need a real phone. The same goes for Low Energy, which was tried against a played computer only. The touchscreen stays on the cable, because tests showed that Linux and Android would otherwise lose the mouse and the gamepad.
 
 Several can be plugged in together, up to four of the first five. The app is in English and Simplified Chinese and follows the phone's language.
 

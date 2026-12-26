@@ -145,11 +145,11 @@ class CoreTest {
 
     @Test fun everyCombinationLooksDifferentToWindows() {
         val kinds = DeviceKind.pluggable
-        val seen = HashSet<Int>()
+        val seen = HashSet<String>()
         for (bits in 1 until (1 shl kinds.size)) {
-            val r = GadgetController.revision(kinds.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet())
-            assertTrue("%04x".format(r).all { it.isDigit() })
-            assertTrue(seen.add(r))
+            val some = kinds.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet()
+            assertTrue("%04x".format(GadgetController.revision(some)).let { r -> r.length == 4 && r.all { it.isDigit() } })
+            assertTrue(seen.add(GadgetController.serial(some)))
         }
     }
 

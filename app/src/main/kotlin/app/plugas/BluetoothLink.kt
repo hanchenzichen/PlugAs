@@ -42,6 +42,9 @@ enum class Radio {
     /** The phone maker left this part of Android out. */
     CLOSED,
 
+    /** The same, but it can be a keyboard over Bluetooth Low Energy. */
+    LOW,
+
     /** Android has it. Whether it also lets us in shows only when it is used. */
     OPEN,
 }
@@ -78,6 +81,13 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
     @Volatile private var simple = false
     @Volatile private var registered: CompletableFuture<Boolean>? = null
     @Volatile private var registering = false
+
+    /** Set while the phone is a device over Bluetooth Low Energy instead. */
+    @Volatile private var low: LowEnergyDevice? = null
+    val isLow: Boolean get() = low != null
+
+    /** This phone refused the ordinary way since the app started, and asking three times takes a while. */
+    private var refused = false
     private var sender: Thread? = null
 
     val isOn: Boolean get() = adapter?.isEnabled == true
@@ -96,7 +106,7 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
         if (!adapter.isEnabled) return done(Radio.OFF)
         var answered = false
         fun answer(r: Radio) {
-            if (!answered) done(r)
+            if (!answered) done(if (r == Radio.CLOSED && guarded(false) { LowEnergyDevice.possible(adapter) }) Radio.LOW else r)
             answered = true
         }
         val listener = object : BluetoothProfile.ServiceListener {
@@ -140,14 +150,9 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
         if (adapter == null) throw PlugException(PlugError.BLUETOOTH_CLOSED, "no adapter")
         if (!adapter.isEnabled) throw PlugException(PlugError.BLUETOOTH_OFF, "adapter is off")
         try {
-            val s = open(adapter) ?: throw PlugException(PlugError.BLUETOOTH_CLOSED, "no HID device service")
-            service = s
             kinds = request.kinds
             outbox.clear()
-            // From here on a computer that knows the phone may connect by itself.
-            active = true
-            val sdp = BluetoothHidDeviceAppSdpSettings("PlugAs", "Keyboard and mouse", "PlugAs", BluetoothHidDevice.SUBCLASS1_COMBO, WirelessHid.DESCRIPTOR)
-            register(s, sdp)
+            openEither(adapter)
             sender = thread(name = "bluetooth-send", isDaemon = true) { pump() }
         } catch (e: SecurityException) {
             close()
@@ -156,6 +161,56 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
             close()
             throw e
         }
+    }
+
+    /** The ordinary way first, because every computer knows it. Where the phone won't have it, Low Energy is left. */
+    private fun openEither(adapter: BluetoothAdapter) {
+        val why = if (refused) null else try {
+            val s = open(adapter) ?: throw PlugException(PlugError.BLUETOOTH_CLOSED, "no HID device service")
+            service = s
+            // From here on a computer that knows the phone may connect by itself.
+            active = true
+            register(s, BluetoothHidDeviceAppSdpSettings("PlugAs", "Keyboard and mouse", "PlugAs", BluetoothHidDevice.SUBCLASS1_COMBO, WirelessHid.DESCRIPTOR))
+            return
+        } catch (e: PlugException) {
+            e
+        }
+        if (!LowEnergyDevice.possible(adapter)) throw why ?: PlugException(PlugError.BLUETOOTH_REFUSED, "low energy: not possible any more")
+        close()
+        if (why != null) events.onLog("bluetooth: ${why.code} ${why.detail}; low energy instead")
+        val d = LowEnergyDevice(app, adapter, LowEnd())
+        low = d
+        active = true
+        try {
+            d.open()
+            refused = true
+        } catch (e: PlugException) {
+            throw PlugException(why?.code ?: e.code, listOfNotNull(why?.detail, e.detail).joinToString(), e)
+        }
+    }
+
+    private inner class LowEnd : LowEnergyDevice.End {
+        override fun arrived(host: BluetoothDevice) {
+            if (!active) return
+            this@BluetoothLink.host = host
+            simple = false
+            outbox.clear()
+            events.onState(Way.BLUETOOTH, LinkState.CONNECTED)
+        }
+
+        override fun left() {
+            host = null
+            outbox.clear()
+            if (active) events.onState(Way.BLUETOOTH, LinkState.WAITING)
+        }
+
+        override fun lights(bits: Int) = light(bits)
+
+        override fun gone() {
+            if (active) lost()
+        }
+
+        override fun log(line: String) = events.onLog("bluetooth: $line")
     }
 
     /** Android keeps a place that was asked for and not granted, so it is given back before the next try. */
@@ -185,6 +240,8 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
 
     /** Calls a device that this phone is paired with. The answer comes as a state. */
     fun connect(address: String) {
+        // Over Low Energy the other end calls, and the phone only remembers who it was.
+        low?.let { return it.expect(address) }
         val s = service ?: return
         val target = guarded(null) { adapter?.getRemoteDevice(address) } ?: return
         events.onState(Way.BLUETOOTH, LinkState.NEGOTIATING)
@@ -211,9 +268,11 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
 
     private fun close() {
         active = false
+        guarded(Unit) { low?.close() }
+        low = null
+        host = null
         val s = service ?: return
         service = null
-        host = null
         guarded(false) { s.unregisterApp() }
         guarded(Unit) { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, s) }
     }
@@ -254,6 +313,12 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
     private fun deliver(report: NumberedReport): Boolean {
         val r = if (simple) WirelessHid.simple(report) ?: return true else report
         repeat(TRIES) {
+            val l = low
+            if (l != null) {
+                if (guarded(false) { l.deliver(r) }) return true
+                Thread.sleep(PACE_MS)
+                return@repeat
+            }
             val s = service ?: return false
             val to = host ?: return false
             if (guarded(false) { s.sendReport(to, r.id, r.data) }) return true
@@ -271,7 +336,7 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
                 return
             }
             // Bluetooth was switched off, or another app took over. Between two tries it is our own giving back.
-            if (!isRegistered && active && !registering) lost()
+            if (!isRegistered && active && !registering && low == null) lost()
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
@@ -313,12 +378,16 @@ class BluetoothLink(private val app: Context, private val events: Link.Events) :
         /** The only thing a computer tells a keyboard: which lights are on. */
         override fun onInterruptData(device: BluetoothDevice, id: Byte, data: ByteArray?) {
             if (id.toInt() != WirelessHid.KEYBOARD_ID || data == null || data.isEmpty()) return
-            val on = data[0].toInt() and CAPS_LIGHT != 0
-            if (on != caps) lights.offer(System.nanoTime())
-            caps = on
+            light(data[0].toInt())
         }
 
         override fun onVirtualCableUnplug(device: BluetoothDevice) = onConnectionStateChanged(device, BluetoothProfile.STATE_DISCONNECTED)
+    }
+
+    private fun light(bits: Int) {
+        val on = bits and CAPS_LIGHT != 0
+        if (on != caps) lights.offer(System.nanoTime())
+        caps = on
     }
 
     private fun lost() {

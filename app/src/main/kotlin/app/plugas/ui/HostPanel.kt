@@ -20,6 +20,7 @@ class HostPanel(private val host: MainActivity, private val kit: Kit) {
 
     fun refresh() {
         view.removeCallbacks(look)
+        if (Engine.lowEnergy) return waitFor()
         view.postDelayed(look, LOOK_MS)
         val calling = Engine.linkState == LinkState.NEGOTIATING
         val hosts = Engine.hosts().sortedBy { it.address != host.store.host }
@@ -37,6 +38,20 @@ class HostPanel(private val host: MainActivity, private val kit: Kit) {
             add(button(Texts.HOST_FIND_ME, Kit.Look.MAIN, R.drawable.ic_bluetooth) { host.beFound() }, 12)
             add(button(Texts.HOST_HELP, Kit.Look.PLAIN) { host.message(Texts.HOST_HELP, Texts.HOST_HELP_BODY) }, 10)
             add(space(16), 0)
+        }
+    }
+
+    /** Over Low Energy the phone can't call. It waits until the other end looks for it. */
+    private fun waitFor() {
+        val now = "low" to Engine.phoneName
+        if (now == shown) return
+        shown = now
+        list.removeAllViews()
+        with(kit) {
+            fun add(v: View, top: Int) = list.addView(v, matchWide().apply { topMargin = dp(top) })
+            add(heading(Texts.LOW_TITLE), 8)
+            for (step in Texts.lowSteps(Engine.phoneName).lines()) add(text(step, 17f).pad(4, 0), 10)
+            add(text(Texts.LOW_NOTE, 13f, color.faint).pad(4, 0), 20)
         }
     }
 

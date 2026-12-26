@@ -698,7 +698,8 @@ class RootHelper(
             val since = writingSince
             if (since == 0L || System.nanoTime() - since < STALL_NANOS || queue.isEmpty()) return
             drop()
-            event(Wire.EVENT_STALLED, Wire.text(kind.name))
+            // Before a map program opens the port nobody reads where the phone is, and that is no fault.
+            if (kind != DeviceKind.GPS) event(Wire.EVENT_STALLED, Wire.text(kind.name))
         }
 
         override fun close(): Boolean {

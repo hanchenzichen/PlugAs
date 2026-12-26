@@ -219,9 +219,9 @@ class HomeScreen(host: MainActivity) : Screen(host) {
     private fun big(report: ScanReport): View = with(kit) {
         val tone = Tone.CONTROL
         val words = text(Texts.name(Category.CONTROL), 29f, tone.ink, bold = true)
-        val kinds = devices.sorted(Category.CONTROL, report).map { round(it, report).at(weighted()) }
+        val kinds = devices.sorted(Category.CONTROL, report).chunked(4).map { some -> row(*some.map { round(it, report).at(weighted()) }.toTypedArray()).apply { gravity = Gravity.TOP } }
         val ways = devices.ways(report, tone.ink, tone.deep) { refresh() }
-        val content = column(words, ways, row(*kinds.toTypedArray()).apply { gravity = Gravity.TOP }, gap = 14).pad(20, 18)
+        val content = column(words, ways, *kinds.toTypedArray(), gap = 14).pad(20, 18)
         FrameLayout(host).apply {
             background = pressable(tone.fill, ink = tone.ink)
             clipToOutline = true
