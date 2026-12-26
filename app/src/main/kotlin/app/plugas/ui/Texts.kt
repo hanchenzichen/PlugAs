@@ -400,6 +400,23 @@ object Texts {
     val WEBCAM_SWITCH get() = say("换前后摄像头", "Front or back camera")
     val WEBCAM_ZOOM get() = say("放大", "Zoom")
 
+    // Sound card
+    val SOUND_SPEAKER get() = say("音箱", "Loudspeaker")
+    val SOUND_SPEAKER_IDLE get() = say("在电脑的声音输出里选 PlugAs 或 Source/Sink", "Pick PlugAs or Source/Sink as the computer's sound output")
+    val SOUND_PLAYING get() = say("正在放电脑的声音", "Playing the computer's sound")
+    val SOUND_MUTED get() = say("手机不出声", "Silent on the phone")
+    val SOUND_MUTE get() = say("静音", "Mute")
+    val SOUND_UNMUTE get() = say("出声", "Unmute")
+    val SOUND_MICROPHONE get() = say("麦克风", "Microphone")
+    val SOUND_MIC_WHY get() = say("电脑上有程序在录音时，声音才会传过去。", "Sound goes to the computer only while a program there records.")
+    val SOUND_MIC_ALLOW get() = say("允许用麦克风", "Allow the microphone")
+    val SOUND_MIC_IDLE get() = say("在电脑的声音输入里也选它", "Pick the same as the computer's sound input")
+    val SOUND_MIC_ON get() = say("电脑正在听，离开 App 就停", "The computer is listening. It ends when you leave the app")
+    val SOUND_MIC_OFF get() = say("电脑听不到", "The computer hears nothing")
+    val SOUND_MIC_FAILED get() = say("麦克风打不开，可能别的 App 在用", "The microphone won't open. Another app may be using it")
+    val SOUND_MIC_CLOSE get() = say("关麦克风", "Turn off")
+    val SOUND_MIC_OPEN get() = say("开麦克风", "Turn on")
+
     // Second screen
     val WIFI_PERMISSION_TITLE get() = say("需要附近设备权限", "Nearby devices permission")
     val WIFI_PERMISSION_BODY get() = say(
@@ -548,7 +565,7 @@ object Texts {
         DeviceKind.NETWORK -> say("网卡", "Network")
         DeviceKind.MIDI -> say("MIDI 琴键", "MIDI keys")
         DeviceKind.SCREEN -> say("副屏", "Second screen")
-        DeviceKind.SOUND_CARD -> say("麦克风和音箱", "Sound card")
+        DeviceKind.SOUND_CARD -> say("音箱和麦克风", "Sound card")
         DeviceKind.WEBCAM -> say("摄像头", "Webcam")
         DeviceKind.SECURITY_KEY -> say("安全密钥", "Security key")
         DeviceKind.SMART_CARD -> say("读卡器", "Card reader")
@@ -645,7 +662,8 @@ object Texts {
         PlugError.TAKEN_OVER -> say("手机系统或别的程序抢走了 USB，已经恢复。", "The phone or another app took USB over. It is back to normal.")
         PlugError.LEFT_ALONE -> say("线拔掉 10 分钟了，已经自动恢复手机的 USB。", "The cable has been out for 10 minutes, so the phone's own USB is back.")
         PlugError.RESTORED_LATE -> say("手机的 USB 刚刚恢复好了。", "The phone's own USB is back now.")
-        PlugError.NO_PROGRAM -> say("安装包里缺摄像头用的小程序。请重新安装 PlugAs。", "A part for the camera is missing. Please install PlugAs again.")
+        PlugError.NO_PROGRAM -> say("安装包里缺一个小程序。请重新安装 PlugAs。", "A part of the app is missing. Please install PlugAs again.")
+        PlugError.SOUND_ENDED -> say("声音在这台手机上开不起来，USB 已经恢复。把诊断报告发来能帮上忙。", "The sound card does not start on this phone. USB is back to normal. A diagnostic report would help.")
         PlugError.CAMERA_ENDED -> say("摄像头在这台手机上开不起来，USB 已经恢复。把诊断报告发来能帮上忙。", "The camera does not start on this phone. USB is back to normal. A diagnostic report would help.")
         PlugError.HELPER_LOST -> say("后台程序被系统关了，手机的 USB 已经恢复。", "The helper was closed by the system. The phone's own USB is back.")
         PlugError.INTERNAL -> say("出错了。USB 会自动恢复，如果没有，请重启手机。", "Something went wrong. USB comes back by itself; if not, restart the phone.")

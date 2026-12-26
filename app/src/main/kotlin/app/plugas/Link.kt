@@ -172,6 +172,13 @@ class UsbLink(private val app: Context, private val events: Link.Events, private
 
     override fun onLog(line: String) = events.onLog(line)
 
+    /** Ends the helper while there is nothing for it to do. The next call starts another one. */
+    fun rest() {
+        val c = client ?: return
+        client = null
+        c.retire()
+    }
+
     override fun onClosed() {
         client = null
         onScreen?.helperGone()

@@ -26,7 +26,7 @@ object CameraLab {
     private fun load(kind: String) = frames.listFiles()!!.filter { it.name.startsWith(kind) }.sortedBy { it.name }.map { it.readBytes() }
     private fun sum(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).toList()
     /** The virtual cable drops the first try after the computer let go, whatever is plugged in. So it looks and tries again. */
-    private fun attach() {
+    fun attach() {
         for (attempt in 0 until 4) {
             println(sh("python3", "-I", File(System.getProperty("lab.dir"), "attach.py").path))
             for (i in 0 until 30) { if (joined()) { Thread.sleep(700); if (joined()) return }; Thread.sleep(100) }
@@ -43,7 +43,7 @@ object CameraLab {
 
     /** The virtual cable now and then falls out by itself when a picture is cancelled ("cannot find a urb"): its own fault, so it is put back, but only when it said so. */
     private var fallen = 0
-    private fun cable() {
+    fun cable() {
         if (joined()) return
         val said = sh("dmesg").lines().count { "cannot find a urb" in it }
         expect(said > fallen) { "the computer lost the phone, and it was not the virtual cable" }
@@ -78,9 +78,9 @@ object CameraLab {
     }
     private fun stats() = File("/sys/kernel/debug/usb/uvcvideo").listFiles().orEmpty().joinToString { rd("$it/stats").replace("\n", " ") }
     private fun next(what: String) { val got = LabTest.wanted.poll(10, TimeUnit.SECONDS); expect(got == what) { "wanted $what, got $got" } }
-    private fun home(before: String) { until("back") { if (udc("g1") == PORT && clean()) true else null }; expect(LabTest.picture("g1") == before) { "g1 changed" }
+    fun home(before: String) { until("back") { if (udc("g1") == PORT && clean()) true else null }; expect(LabTest.picture("g1") == before) { "g1 changed" }
         expect(phoneNodes().isEmpty()) { "node left: ${phoneNodes()}" }
-        expect(File("/proc").listFiles()!!.none { rd("$it/comm") == "libplugcam.so" }) { "camera program left" } }
+        expect(File("/proc").listFiles()!!.none { rd("$it/comm") in setOf("libplugcam.so", "libplugsnd.so") }) { "program left" } }
 
     /** Slow, because the machine has no real USB. So there are two halves that can run side by side. */
     fun run(part: String) {

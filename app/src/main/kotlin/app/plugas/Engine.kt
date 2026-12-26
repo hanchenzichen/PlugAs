@@ -44,6 +44,9 @@ object Engine : ScreenLink.Events {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "engine") }
     private lateinit var usb: UsbLink
 
+    /** The phone's loudspeaker and microphone for the computer. */
+    val sound by lazy { SoundBox(app, { onLog("sound: $it") }, { main.post { changed() } }) { send(DeviceKind.SOUND_CARD, it) } }
+
     /** What the computer sees of the phone's camera. */
     val feed by lazy { Feed(app) { send(DeviceKind.WEBCAM, it) } }
     private lateinit var bluetooth: BluetoothLink
@@ -257,8 +260,22 @@ object Engine : ScreenLink.Events {
 
     /** A second screen out of sight is no use, and nothing should listen that nobody sees. A short look elsewhere is fine. */
     fun outOfSight(gone: Boolean) {
+        away = gone
         main.removeCallbacks(leaveScreen)
+        main.removeCallbacks(rest)
         if (gone && phase == Phase.PLUGGED && way == Way.DIRECT) main.postDelayed(leaveScreen, AWAY_MS)
+        if (gone) main.postDelayed(rest, REST_MS)
+    }
+
+    private var away = false
+
+    /** Nothing of ours runs as root while the app is out of sight and nothing is plugged in. */
+    private val rest = object : Runnable {
+        override fun run() {
+            if (!away || phase == Phase.PLUGGED && way != Way.BLUETOOTH) return
+            // What is still being done comes first. Then this is looked at again.
+            if (isBusy) main.postDelayed(this, REST_MS) else worker.execute { usb.rest() }
+        }
     }
 
     private val leaveScreen = Runnable {
@@ -335,6 +352,8 @@ object Engine : ScreenLink.Events {
         phase = Phase.IDLE
         linkState = LinkState.WAITING
         PlugService.stop()
+        sound.stop()
+        if (away) main.postDelayed(rest, REST_MS)
     }
 
     /** Runs [work] in the background and [then] on the main thread, with null if it failed. */
@@ -392,6 +411,8 @@ object Engine : ScreenLink.Events {
     }
 
     override fun onData(kind: DeviceKind, data: ByteArray) {
+        // Sound can't wait for whatever the screens are doing.
+        if (kind == DeviceKind.SOUND_CARD) return sound.heard(data)
         main.post {
             if (kind == DeviceKind.WEBCAM) {
                 feed.ask(PictureSize.parse(Wire.decodeText(data)))
@@ -495,6 +516,9 @@ object Engine : ScreenLink.Events {
     private val GONE = setOf(PlugError.TAKEN_OVER, PlugError.LEFT_ALONE, PlugError.RESTORED_LATE)
 
     private const val AWAY_MS = 60_000L
+
+    /** Soon, because newer Androids stop an app that is out of sight altogether after ten seconds. */
+    private const val REST_MS = 5_000L
     private const val SERIAL_LIMIT = 60_000
     private const val LOG_LINES = 300
 

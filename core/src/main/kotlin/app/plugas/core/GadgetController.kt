@@ -52,7 +52,9 @@ class GadgetController(
             throw PlugException(PlugError.BAD_REQUEST, request.kinds.toString())
         }
         val image = checkImage(request)
-        if (DeviceKind.WEBCAM in request.kinds && !paths.plugcam.canExecute()) throw PlugException(PlugError.NO_PROGRAM, paths.plugcam.path)
+        for ((kind, program) in listOf(DeviceKind.WEBCAM to paths.plugcam, DeviceKind.SOUND_CARD to paths.plugsnd)) {
+            if (kind in request.kinds && !program.canExecute()) throw PlugException(PlugError.NO_PROGRAM, program.path)
+        }
         if (hasLeftovers()) recover()
 
         val gadgets = scanner.readGadgets()
@@ -308,6 +310,11 @@ class GadgetController(
         GadgetFs.write(File(configStrings, "configuration"), "PlugAs")
 
         for (kind in ordered(kinds)) {
+            if (kind == DeviceKind.SOUND_CARD) {
+                val sound = SoundCard.build(File(ours, "functions"), "sound", journal.crashedProbes())
+                GadgetFs.link(File(config, sound.name), sound)
+                continue
+            }
             val function = File(ours, "functions/${functionName(kind)}")
             GadgetFs.mkdir(function)
             configure(kind, function, request, image)
@@ -356,13 +363,14 @@ class GadgetController(
     private fun findNodes(kinds: Set<DeviceKind>): Map<DeviceKind, File> {
         val nodes = LinkedHashMap<DeviceKind, File>()
         for (kind in kinds) {
-            val dir = File(ours, "functions/${functionName(kind)}")
+            fun number(name: String) = GadgetFs.read(File(ours, "functions/${functionName(kind)}/$name"))
             val node = when (kind) {
                 DeviceKind.KEYBOARD, DeviceKind.MOUSE, DeviceKind.GAMEPAD, DeviceKind.TOUCHSCREEN, DeviceKind.SCANNER ->
-                    File(paths.dev, "hidg" + GadgetFs.read(File(dir, "dev")).substringAfter(':'))
-                DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + GadgetFs.read(File(dir, "port_num")))
+                    File(paths.dev, "hidg" + number("dev").substringAfter(':'))
+                DeviceKind.SERIAL -> File(paths.dev, "ttyGS" + number("port_num"))
                 DeviceKind.MIDI -> File(paths.dev, "snd/midiC${midiCard()}D0")
                 DeviceKind.WEBCAM -> File(paths.dev, videoNode())
+                DeviceKind.SOUND_CARD -> File(paths.dev, "snd/pcmC${soundCard()}D0c")
                 else -> null
             } ?: continue
             waitFor(node)
@@ -402,11 +410,23 @@ class GadgetController(
         throw PlugException(PlugError.NODE_MISSING, "no video node")
     }
 
+    /** The phone's own sound is in the same list, but doesn't hang below a gadget. MIDI is a card without "pcm". */
+    private fun soundCard(): String {
+        for (attempt in 0 until 30) {
+            GadgetFs.list(paths.sound).firstOrNull { c ->
+                c.name.matches(Regex("pcmC\\d+D0c")) && c.canonicalPath.split('/').any { it.startsWith("gadget") }
+            }?.let { return it.name.removePrefix("pcmC").removeSuffix("D0c") }
+            Thread.sleep(100)
+        }
+        throw PlugException(PlugError.NODE_MISSING, "no sound card")
+    }
+
     /** The number by which the computer's questions about the picture are told from others. */
     fun streamingInterface(): Int {
         val read = GadgetFs.read(File(ours, "functions/${functionName(DeviceKind.WEBCAM)}/streaming/bInterfaceNumber")).toIntOrNull()
-        // The camera comes last, and this is the second of its two interfaces.
-        return read ?: plugged?.request?.kinds.orEmpty().sumOf { it.interfaces } - 1
+        // This is the second of the camera's two interfaces.
+        val before = plugged?.request?.kinds.orEmpty().let { ordered(it) }.takeWhile { it != DeviceKind.WEBCAM }
+        return read ?: before.sumOf { it.interfaces } + 1
     }
 
     private fun waitFor(node: File) {
@@ -449,11 +469,15 @@ class GadgetController(
             DeviceKind.SERIAL -> "Serial"
             DeviceKind.MIDI -> "MIDI"
             DeviceKind.WEBCAM -> "Camera"
+            DeviceKind.SOUND_CARD -> "Sound"
             else -> kind.name
         }
 
         /** Windows also remembers the order of the parts, so it has to stay when the app sorts them anew. */
-        private fun ordered(kinds: Set<DeviceKind>) = kinds.sortedBy { DeviceKind.pluggable.indexOf(it) }
+        private fun ordered(kinds: Set<DeviceKind>) = kinds.sortedBy {
+            // MIDI is a sound device too, and Linux looks for all the sound where the first of them is.
+            if (it == DeviceKind.SOUND_CARD) DeviceKind.pluggable.indexOf(DeviceKind.MIDI) * 2 - 1 else DeviceKind.pluggable.indexOf(it) * 2
+        }
 
         /** Stable for one combination and at most four decimal digits, as the field is BCD. */
         fun revision(kinds: Set<DeviceKind>): Int {

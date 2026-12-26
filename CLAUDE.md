@@ -7,6 +7,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `Layouts.kt` is made by `tools/layouts.py`; change `tools/layouts-windows.txt` or the script, never the file. The app keeps the chosen one in `Store.layout`.
 - `core/Room.kt`: whether this phone has room for a gadget of ours at all. Read it before touching `Scanner` or `GadgetController`.
 - `core/scan/`: reads QR and bar codes from a grey picture. `ui/ScannerPanel.kt` feeds it from the camera.
+- The sound card: `native/plugsnd.c` moves sound between the kernel's sound card and pipes, `core/Sound.kt` lays out the gadget and makes up for clocks that differ, `RootHelper.Sound` runs the program, `SoundBox.kt` is the phone's loudspeaker and microphone, `ui/SoundPanel.kt` the screen.
 - The webcam: `native/plugcam.c` (a small program without a C library, built by `tools/build-native.sh`, packed as `libplugcam.so`) answers the computer and hands pictures to the kernel. `core/Webcam.kt` lays out the gadget and turns pictures, `RootHelper.Camera` runs the program, `Feed.kt` makes JPEGs or the "camera off" card, `ui/Lens.kt` is the phone's camera for both panels.
 - `app/`: the Android part. `Engine` is the only state holder; `ui/Texts.kt` holds every word shown, Chinese and English side by side.
 - `Link.kt`: the interface between the screens and a connection. `UsbLink` (root helper) and `BluetoothLink` (Android's `BluetoothHidDevice`) implement it; `Engine.way` says which one is in use. Panels send the bytes of a USB device whatever the way.
@@ -29,6 +30,8 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 4. No shell lines made from data. `HelperMain.command` is the only one, and it quotes.
 5. Only regular `.img` and `.iso` files in shared storage may become a disk.
 6. Dropped input must end with a "nothing pressed" report.
+16. A ConfigFS attribute gets one write, never a loop: some say they took less than they did.
+17. The microphone is open only while a program on the computer records, the user left it on, and the app is in sight.
 7. Write nothing that survives a restart, except the journal in the app's own folder.
 8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
 9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
@@ -50,6 +53,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Proven in the lab too: what a Linux computer makes of the Bluetooth reports (through uhid). A touch screen in the same descriptor makes Linux drop the mouse and the gamepad, so it stays on USB.
 - Tried only against a stand-in for Android's service: `BluetoothLink` (registering, calling, sending, losing the connection, letting go).
 - Proven in the lab too (`LAB_PART=camera`, joined over usbip with `lab/vudc-video.patch`): pictures reach a Linux computer unchanged.
+- Proven in the lab too (`LAB_PART=sound`): sound arrives unchanged both ways, with either kind of sound card the kernel offers, alone and beside a keyboard, serial port and MIDI. Not Windows, not the phone's own loudspeaker and microphone (`SoundBox.kt` ran against stand-ins).
 - Proven with `lab/screen.sh`: the second screen from the root helper on, against a played computer in a network namespace. Not Windows.
 - Worked on one real phone (Android 13, Linux 4.19) with a Windows computer: the second screen, picture and sound, with `WfdGate` as root. Delay not measured. On the same phone `registerApp` answers false and the "registered" callback comes later, so the answer is never trusted (0.5.2, not tried on the phone yet).
 - Proven in the lab too (`LAB_PART=room`, kernel with `lab/one-gadget.patch`): the crash of phones that hold one gadget, and that nothing of ours leads to it.
@@ -58,7 +62,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 - Needs a phone: `app_process` under each root manager, SELinux, vendor USB services, FIFO limits, ADB and MTP coming back, the dex made by `dx`.
 
 ## Before handing over
-Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists, `LAB_PART=room` for phones that hold one gadget only) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
+Run `tools/build-apk.sh`, `tools/run-tests.sh` and `lab/run.sh` with an old and a new kernel (also with `LAB_PART=camera` and `LAB_PART=sound`, which the full run leaves out; `LAB_PART=wireless` for Bluetooth alone, `LAB_PART=protection` for what `docs/PROTECTION.md` lists, `LAB_PART=room` for phones that hold one gadget only) and `lab/screen.sh`, review the whole code, and add to `docs/REVIEWS.md` what was found and fixed.
 Bump `version.properties` for every APK given to someone, or Android refuses the update.
 After a push, wait for the build on GitHub to end and only then hand over the APK.
 The build uses `dx`, so the standard library stays at 1.9.25; the script stops if a call needs a newer Android or a newer dex tool.

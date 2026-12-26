@@ -133,7 +133,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private fun top() = with(kit) {
         val names = Texts.names(kinds)
-        val title = text(names, if (low || names.length > 12) 19f else 27f, bold = true).apply { isAccessibilityHeading = true }
+        val title = text(names, if (low || names.length > 12) 19f else if (host.resources.configuration.screenWidthDp < 360) 19f else 27f, bold = true).apply { isAccessibilityHeading = true }
         status = text("", if (low) 13f else 14f)
         cable = CableView(host, color.text, if (color.isDark) 0xFF7CFFB2.toInt() else color.text, color.text and 0x00FFFFFF or 0x4D000000)
         val sign = if (wireless || direct) icon(if (direct) R.drawable.ic_tv else R.drawable.ic_bluetooth, color.text, 20) else cable.at(LinearLayout.LayoutParams(dp(34), dp(20)))
@@ -294,7 +294,7 @@ class ControlScreen(host: MainActivity) : Screen(host) {
 
     private companion object {
         /** Nothing is held down in these, and they go on while a question is open. */
-        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM)
+        val UNTOUCHED = setOf(DeviceKind.SCANNER, DeviceKind.WEBCAM, DeviceKind.SOUND_CARD)
         const val BAR_MS = 4000L
     }
 }

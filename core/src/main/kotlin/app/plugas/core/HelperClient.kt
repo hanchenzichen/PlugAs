@@ -34,6 +34,7 @@ class HelperClient(private val process: Process, private val listener: Listener)
     private val waiting = ConcurrentHashMap<Int, CompletableFuture<ByteArray>>()
     private val nextId = AtomicInteger(1)
     @Volatile private var closed = false
+    @Volatile private var retired = false
 
     /** Waits for the helper's greeting. A root prompt may be on screen, so allow a generous [seconds]. */
     fun connect(seconds: Long) {
@@ -56,7 +57,7 @@ class HelperClient(private val process: Process, private val listener: Listener)
                 closed = true
                 for (w in waiting.values) w.completeExceptionally(IOException("helper ended"))
                 waiting.clear()
-                listener.onClosed()
+                if (!retired) listener.onClosed()
             }
         }
         try {
@@ -151,6 +152,12 @@ class HelperClient(private val process: Process, private val listener: Listener)
             process.outputStream.close()
         } catch (_: IOException) {
         }
+    }
+
+    /** The same while there is nothing for it to do, so that its end is no news. */
+    fun retire() {
+        retired = true
+        close()
     }
 
     private fun call(type: Int, body: ByteArray, seconds: Long): ByteArray {

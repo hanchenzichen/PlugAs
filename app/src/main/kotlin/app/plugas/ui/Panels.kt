@@ -53,6 +53,7 @@ abstract class Panel(val host: MainActivity, val kit: Kit) {
             DeviceKind.SERIAL -> SerialPanel(host, kit)
             DeviceKind.MIDI -> MidiPanel(host, kit)
             DeviceKind.WEBCAM -> WebcamPanel(host, kit)
+            DeviceKind.SOUND_CARD -> SoundPanel(host, kit)
             DeviceKind.SCREEN -> ScreenPanel(host, kit)
             else -> throw IllegalArgumentException(kind.name)
         }

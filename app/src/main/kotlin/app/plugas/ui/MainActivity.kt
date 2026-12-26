@@ -617,6 +617,7 @@ class Store(private val prefs: SharedPreferences) {
     var warned by flag("warned")
     var askedNotify by flag("asked-notify")
     var askedCamera by flag("asked-camera")
+    var askedMicrophone by flag("asked-microphone")
     var sawResult by flag("saw-result")
     var scanEnter by flag("scan-enter", true)
     var webcamFront by flag("webcam-front")

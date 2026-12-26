@@ -10,6 +10,10 @@ source=$(realpath "${2:-$(ls /usr/src/linux-source-*/linux-source-*.tar.* | tail
 tar xf "$source" --strip-components=1
 patch -p1 < "$here/vudc-video.patch"
 patch -p1 < "$here/one-gadget.patch"
+# Linux 7.0 looks for the controller in a place that nobody fills, and crashes.
+sed -i 's/udc = req->udc;/udc = ep_to_vudc(ep);/' drivers/usb/usbip/vudc_dev.c
+# The first Linux 7.0 also limits the size of sound packets before it knows the limit, and sends none.
+sed -i -e '/packsize\[[01]\] = min(ep->packsize/d' -e 's|^\tep->maxframesize = .*|&\n\tep->packsize[0] = min(ep->packsize[0], ep->maxframesize);\n\tep->packsize[1] = min(ep->packsize[1], ep->maxframesize);|' sound/usb/endpoint.c
 make defconfig
 on=(USB_GADGET USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_ACM USB_CONFIGFS_NCM USB_CONFIGFS_ECM
   USB_CONFIGFS_EEM USB_CONFIGFS_RNDIS USB_CONFIGFS_MASS_STORAGE USB_CONFIGFS_F_FS USB_CONFIGFS_F_UAC1 USB_CONFIGFS_F_UAC2

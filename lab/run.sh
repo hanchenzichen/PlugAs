@@ -1,11 +1,12 @@
 #!/bin/bash
 # Runs PlugAs' root helper against a real Linux kernel in a virtual machine that is phone and
 # computer at once. Nothing on this computer is changed.
-# Needs: apt install qemu-system-x86 dosfstools python3 v4l-utils ffmpeg, what tools/build-native.sh needs, a JDK, an empty folder /config, and tools/run-tests.sh run once.
+# Needs: apt install qemu-system-x86 dosfstools python3 v4l-utils alsa-utils ffmpeg, what tools/build-native.sh needs, a JDK, an empty folder /config, and tools/run-tests.sh run once.
 # Usage: lab/run.sh <bzImage from lab/build-kernel.sh>...   Several kernels run two at a time (LAB_JOBS=2).
 #        LAB_PART=wireless lab/run.sh ...                   Only what goes over Bluetooth.
 #        LAB_PART=camera lab/run.sh ...                     Only the camera, which "all" leaves out. cameraone and cameratwo are its halves.
 #        LAB_PART=room lab/run.sh ...                       A phone whose kernel holds only one gadget. It has to restart at the end.
+#        LAB_PART=sound lab/run.sh ...                      Only the sound card, which "all" leaves out too.
 #        LAB_PART=protection lab/run.sh ...                 Only what docs/PROTECTION.md lists.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd); cache=${PLUGAS_CACHE:-$HOME/.cache/plugas-build}; out=$root/build/lab

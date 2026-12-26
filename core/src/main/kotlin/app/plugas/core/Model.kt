@@ -107,6 +107,7 @@ enum class PlugError {
     NODE_STUCK,
     NO_PROGRAM,
     CAMERA_ENDED,
+    SOUND_ENDED,
     RESTORE_INCOMPLETE,
     NO_SPACE,
 
@@ -174,7 +175,7 @@ object Wire {
 
     // Events
     const val EVENT_STATE = 120
-    /** Serial text, or for the camera the [PictureSize] that the computer wants; empty for none.
+    /** Serial text, a [SoundCard.Message], or for the camera the [PictureSize] that the computer wants; empty for none.
      * For the second screen whatever came over the wire, and nothing at all at its end. */
     const val EVENT_DATA = 121
     const val EVENT_STALLED = 122

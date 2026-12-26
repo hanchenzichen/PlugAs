@@ -97,7 +97,7 @@ transfer that webcams and sound cards use, which it refuses otherwise, and not t
 +				d->actual_length = d->length;
 +			continue;
 +		}
-+		if (req->req.length > d->length)
++		if (usb_pipein(urb->pipe) ? req->req.length > d->length : d->length > req->req.length)
 +			d->status = -EOVERFLOW;
 +		d->actual_length = min(req->req.length, d->length);
 +		if (usb_pipein(urb->pipe))

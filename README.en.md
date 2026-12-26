@@ -29,6 +29,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **One gamepad short:** the phone is the second one.
 - **One screen short:** press Win + K on the computer and the phone is a wireless second screen, without a cable and without sharing a Wi-Fi network.
 - **Broken webcam:** the phone is the camera for your meeting, front or back, over the USB cable.
+- **No loudspeaker or microphone:** the phone plays the computer's sound, and its microphone records for the computer, over the USB cable.
 - **Music and debugging:** piano keys over MIDI, or a serial port for text both ways.
 
 ## Who it is for
@@ -36,7 +37,7 @@ Whatever the computer is missing, the phone can be. It takes a cable or Bluetoot
 - **A phone without root:** keyboard, mouse, gamepad and scanner work over Bluetooth, unless the maker left that part of Android out. The app checks.
 - **A rooted phone:** connect a cable and try everything in the table below. Android decides what a phone is on USB and normal apps can't change that, so USB needs root. PlugAs uses it for this, and to tell the phone's Wi-Fi that it is a second screen. Unplugging or a restart undoes it.
 
-There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
+There are no ads and no account. The app has no internet permission and sends nothing by itself. It asks for the camera only when you open the scanner or the webcam; pictures go to the computer only while a program there is looking, and are never kept. The same goes for the microphone: it asks only on the sound card's page, and the microphone is open only while a program on the computer records and the app is in sight. It asks for Bluetooth only when you pick that. It never searches for devices around you, and both sides have to agree to pair. The second screen uses this phone's direct Wi-Fi, not the internet: phone and computer connect straight to each other, you allow each connection on the phone, and the program that receives the picture gives up root first.
 
 ## Getting started
 
@@ -67,7 +68,8 @@ Google is starting to require registered developers in 2027, and PlugAs is not r
 | Webcam | 720p, 1080p and 480p at up to 30 pictures a second; front or back, light, zoom, hide | No | Sending pictures passed; the phone's own camera not tried | Untested |
 | Second screen | Win + K on Windows, up to 1080p at 60 pictures a second, with sound; a tap on the phone is a tap on the computer (off at first, not tried with Windows yet), and protected videos stay black | Over Wi-Fi Direct | Not applicable; receiving from a played computer passed, delay not measured | Worked on one (Android 13, with Windows), picture and sound |
 | USB network | Takes you to Android's own feature | No | Not applicable | Untested |
-| Sound card, security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
+| Sound card | The phone plays the computer's sound, and its microphone records for the computer; each can be turned off | No | Sound passed both ways; the phone's own loudspeaker and microphone not tried | Untested |
+| Security key, card reader, printer | Detection only, not made yet | No | Partly detected | Untested |
 
 "Passed" means really plugged in and out on Linux kernels 5.15, 6.8 and 7.0. The computer on the other end was Linux too, not Windows. "Untested" goes away only when a person has confirmed that part on a real phone.
 

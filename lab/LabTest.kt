@@ -32,7 +32,7 @@ object LabTest : HelperClient.Listener {
     var client: HelperClient? = null
 
     override fun onState(state: String) { last = state; states.add(state) }
-    override fun onData(kind: DeviceKind, data: ByteArray) { if (kind == DeviceKind.WEBCAM) Wire.decodeText(data).let { wanted.add(it); asked = it.ifEmpty { null } } else data.forEach { serial.add(it) } }
+    override fun onData(kind: DeviceKind, data: ByteArray) { if (kind == DeviceKind.SOUND_CARD) SoundLab.hear(data) else if (kind == DeviceKind.WEBCAM) Wire.decodeText(data).let { wanted.add(it); asked = it.ifEmpty { null } } else data.forEach { serial.add(it) } }
     override fun onStalled(kind: DeviceKind) { stalls.add(kind) }
     override fun onTrialOver(error: PlugException?) { trials.add(error?.toString() ?: "restored") }
     val ends = LinkedBlockingQueue<PlugException>()
@@ -117,9 +117,9 @@ object LabTest : HelperClient.Listener {
         listOf("mass_storage.0", "midi.gs5", "ncm.0", "uac2.0", "uvc.0").forEach { File(g1, "functions/$it").mkdir() }
         java.nio.file.Files.createSymbolicLink(File(g1, "configs/b.1/f1").toPath(), File(g1, "functions/ncm.0").toPath())
         val part = System.getProperty("lab.part")
-        if (part.startsWith("camera")) {
+        if (part.startsWith("camera") || part == "sound") {
             File(g1, "UDC").writeText("usbip-vudc.0\n")
-            CameraLab.run(part)
+            if (part == "sound") SoundLab.run() else CameraLab.run(part)
             return end()
         }
         File(g1, "UDC").writeText("dummy_udc.0\n")
