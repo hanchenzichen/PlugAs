@@ -17,7 +17,7 @@ An Android app (Kotlin, framework views only, no libraries) that lets a phone po
 - `ui/Panels.kt`: the controls of each device. A panel lets go of everything in `release` and rearranges itself in `onResize`.
 - The security key: `core/key/` is all of it without Android. `Ctap` is what the messages mean, `KeyHid` and `KeyNfc` carry them over USB and NFC, `KeyOwner` is the user and the key store. `KeySafe.kt` is the owner on Android, `ui/KeyPanel.kt` asks. The root helper only passes packets on.
 - NFC: `core/nfc/Tag.kt` is a read-only tag and what goes into it, `TouchLink.kt` the way and the two services, `ui/TagScreen.kt` what the user writes.
-- `README.md` and `README.en.md` say the same; change both, and claim only what was tested.
+- `README.md` and `README.en.md` say the same, and so do `docs/DEVICES.md` (every device and how far it is tested) and `docs/GUIDE.md` (steps, permissions) with their `.en.md`. Change both languages, and claim only what was tested. The front page stays short; details go into those two. Its pictures are drawn from the UI tests, `docs/pictures`.
 - `lab/`: tests against a real kernel in QEMU with `dummy_hcd`. `tools/`: build without Gradle or the Android SDK.
 
 - Devices for which the kernel has no driver (`core/Pipes.kt`, FunctionFS): the printer, the card reader, light and motion. The helper only moves bytes (`RootHelper.Pipes`); everything that understands them runs in the app: `core/print/` with `PrintTray` and `ui/PrintPanel.kt`, `core/nfc/CardReader.kt` with `CardDesk` and `ui/CardPanel.kt`, `core/Senses.kt` with `SenseFeed` and `ui/SensePanel.kt`. A new connection is always announced to the app, and nothing of the last one may leak into it. Nobody may ever wait by reading the control file `ep0`: the read keeps a kernel lock that taking the device away needs, and USB hangs. `native/plugwait.c` waits instead.
@@ -46,7 +46,7 @@ The helper builds a gadget named `plugas`, disconnects the phone's gadget from t
 19. The two NFC services are off unless the user started one, and answer nothing while the app is out of sight. Only what the user typed is given away. Cards are read only while the phone is a card reader and in sight, for the computer alone, and never copied.
 7. Change nothing of the phone's that survives a restart. What the app keeps for itself, such as the journal and the list of sign-ins, stays in its own folder.
 8. Tools started as root get a time limit, and USB is only switched while holding `RootHelper.switching`.
-9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, the release notes and the app; remove one only for a confirmed part.
+9. Everything is untested on real phones until a person confirms it. Keep the notices in the README, `docs/DEVICES.md`, the release notes and the app; remove one only for a confirmed part.
 
 15. Never create a gadget on a phone unless `Kernel.roomForSecond` proves that there is room and the user has agreed; can't tell means don't touch, and the user's yes doesn't replace the proof. Never again after a refusal: kernels before Android counted its gadgets keep a broken pointer after a refusal and crash at the next cable. This happened on a real phone (Linux 4.19), twice: 0.5.1 asked where it couldn't tell.
 
